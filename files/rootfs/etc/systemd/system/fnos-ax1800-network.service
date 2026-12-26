@@ -1,0 +1,13 @@
+[Unit]
+Description=fnOS AX1800 Pro bridge network
+After=local-fs.target systemd-modules-load.service systemd-udev-trigger.service systemd-udevd.service
+Before=network.target networking.service NetworkManager.service trim_nginx.service network_service.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-ax1800-network
+
+[Install]
+WantedBy=multi-user.target

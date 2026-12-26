@@ -1,0 +1,13 @@
+[Unit]
+Description=Grow fnOS rootfs on p29 to fill partition
+After=local-fs.target
+Before=fnos-ax1800-network.service
+ConditionPathExists=/dev/mmcblk0p29
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-ax1800-growroot
+
+[Install]
+WantedBy=multi-user.target

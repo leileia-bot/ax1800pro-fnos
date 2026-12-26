@@ -1,0 +1,476 @@
+name: build-fnos-mainline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  KERNEL_VERSION: '6.18.70'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare host
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential bzip2 ca-certificates ccache cpio curl \
+            device-tree-compiler dwarves e2fsprogs e2tools file flex gcc-aarch64-linux-gnu \
+            git jq kmod libelf-dev libncurses-dev libssl-dev openssl patch perl pkgconf \
+            python3 python3-dev python3-pyelftools rsync swig u-boot-tools unzip wget xz-utils \
+            zip zlib1g-dev zstd btrfs-progs
+          sudo timedatectl set-timezone Asia/Shanghai
+          echo "RELEASE_TAG=fnos-ax1800pro-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
+          nproc
+          aarch64-linux-gnu-gcc --version | head -1
+
+      - name: Resolve latest fnOS source
+        id: resolve
+        run: |
+          set -euo pipefail
+          python3 scripts/resolve-fnos-source.py
+          grep -E '^FNOS_(VERSION|IMG_FILENAME|IMG_MD5|CACHE_KEY)=' "$GITHUB_ENV" | tail -4
+
+      - name: Download mainline Linux
+        run: |
+          set -euo pipefail
+          URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz"
+          echo "download $URL"
+          ok=0
+          for i in 1 2 3 4 5; do
+            echo "attempt $i"
+            if curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o /tmp/linux.tar.xz "$URL"; then ok=1; break; fi
+            sleep 10
+          done
+          [ "$ok" = 1 ] || { echo "ERROR: 主线内核下载失败"; exit 1; }
+          ls -lh /tmp/linux.tar.xz
+          mkdir -p linux
+          tar -xJf /tmp/linux.tar.xz --strip-components=1 -C linux
+          test "$(make -s -C linux kernelversion)" = "$KERNEL_VERSION" || { echo "ERROR: kernelversion mismatch"; exit 1; }
+          echo "$KERNEL_VERSION" > kernel-version.txt
+          echo "mainline kernel: $(make -s -C linux kernelversion)"
+
+      - name: Prepare mainline kernel for AX1800 Pro
+        run: |
+          set -euo pipefail
+          bash scripts/prepare-mainline-kernel.sh "$PWD/linux"
+          grep -q '^CONFIG_LOCALVERSION=""$' linux/.config
+          echo "mainline kernel prepared"
+          {
+            echo "### 本次构建源"
+            echo "- 内核: 主线 Linux \`${KERNEL_VERSION}\` + 134 qualcommax + 24 generic + 7 backport 补丁（不依赖 OpenWrt 构建系统）"
+            echo "- fnOS: \`${FNOS_VERSION}\` (${FNOS_IMG_FILENAME})"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build mainline kernel, modules and DTB
+        run: |
+          set -euo pipefail
+          MAKE_ARGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-"
+          if ! make -C linux $MAKE_ARGS -j"$(nproc)" Image modules qcom/ipq6000-re-ss-01.dtb > /tmp/mainline-build.log 2>&1; then
+            echo "ERROR: mainline kernel build failed"
+            tail -120 /tmp/mainline-build.log
+            exit 1
+          fi
+          tail -30 /tmp/mainline-build.log
+          IMAGE=linux/arch/arm64/boot/Image
+          DTB=linux/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dtb
+          test -s "$IMAGE"; test -s "$DTB"
+          mkdir -p stage/modules_install stage/modules stage/firmware
+          if ! make -C linux $MAKE_ARGS INSTALL_MOD_PATH="$PWD/stage/modules_install" modules_install > /tmp/mainline-modinstall.log 2>&1; then
+            tail -80 /tmp/mainline-modinstall.log
+            exit 1
+          fi
+          MODROOT="stage/modules_install/lib/modules/${KERNEL_VERSION}"
+          test -d "$MODROOT"
+          cp -a "$MODROOT/." stage/modules/
+          cp "$IMAGE" stage/Image
+          cp "$DTB" stage/ipq6000-re-ss-01.dtb
+          cp linux/.config stage/kernel-config.txt
+          cp -a files/firmware/. stage/firmware/
+          KC=stage/kernel-config.txt
+          echo "=== kernel image / dtb ==="
+          ls -lh stage/Image stage/ipq6000-re-ss-01.dtb
+          echo "=== final kernel config checks ==="
+          for opt in CONFIG_DEVTMPFS=y CONFIG_DEVTMPFS_MOUNT=y CONFIG_CGROUPS=y CONFIG_CGROUP_FREEZER=y CONFIG_CGROUP_DEVICE=y CONFIG_NAMESPACES=y CONFIG_SECCOMP=y \
+            CONFIG_BPF=y CONFIG_BPF_SYSCALL=y CONFIG_BPF_JIT=y CONFIG_BPF_STREAM_PARSER=y CONFIG_DEBUG_INFO=y CONFIG_DEBUG_INFO_BTF=y \
+            CONFIG_KPROBES=y CONFIG_KPROBE_EVENTS=y CONFIG_BPF_EVENTS=y CONFIG_PERF_EVENTS=y \
+            CONFIG_NET_CLS_ACT=y CONFIG_NET_SCH_INGRESS=y CONFIG_NET_CLS_BPF=y CONFIG_NET_INGRESS=y CONFIG_NET_EGRESS=y \
+            CONFIG_QCOM_Q6V5_WCSS_SEC=m CONFIG_CFG80211=m CONFIG_MAC80211=m CONFIG_ATH11K=m CONFIG_ATH11K_AHB=m \
+            CONFIG_NET_DSA=y CONFIG_QCOM_EDMA=y CONFIG_QCOM_80211AX_PPE=y \
+            CONFIG_L2TP=y CONFIG_L2TP_V3=y CONFIG_L2TP_IP=y CONFIG_L2TP_ETH=y CONFIG_PPPOL2TP=y; do
+            grep -q "^$opt$" "$KC" || { echo "ERROR: 主线内核缺少 $opt"; exit 1; }
+          done
+          grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set$' "$KC" || { echo "ERROR: DEBUG_INFO_REDUCED 不应开启"; exit 1; }
+          grep -q '^# CONFIG_IPMI_HANDLER is not set$' "$KC" || { echo "ERROR: IPMI_HANDLER 应禁用"; exit 1; }
+          grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p29 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' "$KC" || { echo "ERROR: kernel cmdline wrong"; exit 1; }
+          grep -q '"qcom,ath11k-fw-memory-mode"' linux/drivers/net/wireless/ath/ath11k/core.c || { echo "ERROR: ath11k FW memory mode DT patch missing"; exit 1; }
+          echo "=== modules ==="
+          for wm in cfg80211 mac80211; do
+            find stage/modules -name "$wm.ko" -print -quit | grep -q . || { echo "ERROR: 主线内核 WiFi 模块缺失: $wm.ko"; exit 1; }
+          done
+          NKO=$(find stage/modules -name '*.ko' | wc -l)
+          echo "module count: $NKO"
+          # 精简内核把板级驱动编为内建（=y），只有少量 .ko；要求至少存在内建符号表或模块
+          [ "$NKO" -ge 1 ] || [ -s stage/modules/modules.builtin ] || { echo "ERROR: 主线构建产物既无模块也无 modules.builtin"; exit 1; }
+          test -s stage/modules/modules.builtin || { echo "ERROR: modules.builtin 缺失"; exit 1; }
+          echo "=== firmware files ==="
+          find stage/firmware -maxdepth 4 -type f | sed 's#stage/firmware/##' | sort | head -40
+          test -s stage/firmware/ath11k/IPQ6018/hw1.0/board-2.bin
+          # 只为真正编成模块(.ko)的驱动写 modules-load；内建驱动无需也无需在 modules-load.d 中出现
+          : > stage/modules-load.txt
+          for m in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas exfat vfat ntfs3 qcom_q6v5_wcss_sec ath11k_ahb ath11k qrtr-smd; do
+            if [ -n "$(find stage/modules -name "$m.ko" -print -quit)" ]; then
+              echo "$m" >> stage/modules-load.txt
+            fi
+          done
+          echo "=== modules-load ==="
+          cat stage/modules-load.txt || true
+
+      - name: Verify kernel artifacts against baseline
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-mainline-artifacts.py \
+            --config stage/kernel-config.txt \
+            --stage stage \
+            --baseline "$PWD/Config"
+
+      - name: Build FIT kernel
+        run: |
+          set -e
+          cd stage
+          IMAGE_BYTES=$(stat -c%s Image)
+          echo "uncompressed Image bytes=${IMAGE_BYTES} (limit < 65011712 = 62MiB before 0x44000000)"
+          [ "$IMAGE_BYTES" -lt 65011712 ] || { echo "ERROR: 解压后 Image 超过 62MiB，会覆盖 0x44000000 的 U-Boot FIT 槽缓冲"; exit 1; }
+          gzip -9 -n -c Image > Image.gz
+          ls -lh Image.gz
+          cat > kernel.its <<EOF
+          /dts-v1/;
+          / {
+              description = "fnOS AX1800 Pro (JDCloud RE-SS-01)";
+              #address-cells = <1>;
+              images {
+                  kernel-1 {
+                      description = "Linux ${KERNEL_VERSION} mainline fnOS";
+                      data = /incbin/("Image.gz");
+                      type = "kernel";
+                      arch = "arm64";
+                      os = "linux";
+                      compression = "gzip";
+                      load = <0x40200000>;
+                      entry = <0x40200000>;
+                      hash-1 { algo = "sha256"; };
+                  };
+                  fdt-1 {
+                      description = "JDCloud RE-SS-01 DTB";
+                      data = /incbin/("ipq6000-re-ss-01.dtb");
+                      type = "flat_dt";
+                      arch = "arm64";
+                      compression = "none";
+                      hash-1 { algo = "sha256"; };
+                  };
+              };
+              configurations {
+                  default = "config@cp03-c2";
+                  config@cp03-c2 {
+                      description = "fnOS AX1800 Pro";
+                      kernel = "kernel-1";
+                      fdt = "fdt-1";
+                  };
+              };
+          };
+          EOF
+          mkimage -f kernel.its ../fnos-kernel.itb
+          ls -lh ../fnos-kernel.itb
+          dumpimage -l ../fnos-kernel.itb | tee /tmp/fit-list.txt | head -40
+          grep -Eq 'Load Address:[[:space:]]+0x40200000' /tmp/fit-list.txt || { echo "ERROR: FIT load address 不是 0x40200000"; exit 1; }
+          grep -Eq 'Entry Point:[[:space:]]+0x40200000' /tmp/fit-list.txt || { echo "ERROR: FIT entry point 不是 0x40200000"; exit 1; }
+          K=$(stat -c%s ../fnos-kernel.itb)
+          echo "kernel.itb bytes=$K"
+          [ "$K" -lt 67108864 ] || { echo "内核 FIT 超过 p16 的 64MiB 槽，需要裁剪/开启更强压缩"; exit 1; }
+
+      - name: Free disk space after kernel build
+        if: always()
+        run: |
+          rm -rf linux stage/modules_install /tmp/linux.tar.xz /tmp/mainline-build.log /tmp/mainline-modinstall.log
+          df -h /
+
+      - name: Restore fnOS image cache
+        id: fnos-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: fnos-cache/fnos.img.gz
+          key: ${{ env.FNOS_CACHE_KEY }}
+
+      - name: Download fnOS ARM64 image
+        run: |
+          set -euo pipefail
+          mkdir -p fnos-cache
+          if [ ! -s fnos-cache/fnos.img.gz ]; then
+            ok=0
+            for i in 1 2 3 4 5 6; do
+              echo "download attempt $i: $FNOS_IMG_URL"
+              if curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o fnos-cache/fnos.img.gz "$FNOS_IMG_URL"; then ok=1; break; fi
+              sleep 10
+            done
+            [ "$ok" = 1 ] || { echo "ERROR: fnOS 镜像下载失败"; exit 1; }
+          fi
+          ls -lh fnos-cache/fnos.img.gz
+          echo "${FNOS_IMG_MD5}  fnos-cache/fnos.img.gz" | md5sum -c -
+          echo "fnOS image MD5 OK: ${FNOS_IMG_MD5}"
+
+      - name: Save fnOS image cache
+        if: steps.fnos-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: fnos-cache/fnos.img.gz
+          key: ${{ env.FNOS_CACHE_KEY }}
+
+      - name: Extract fnOS rootfs partition
+        run: |
+          set -euo pipefail
+          gzip -dc fnos-cache/fnos.img.gz > fnos.img
+          ls -lh fnos.img
+          python3 scripts/extract-rootfs.py fnos.img rootfs-src.btrfs rootfs
+          rm -f fnos.img fnos-cache/fnos.img.gz
+          ls -lh rootfs-src.btrfs
+          file rootfs-src.btrfs
+
+      - name: Prepare fnOS rootfs
+        run: |
+          set -euo pipefail
+          MNT=$PWD/rootfs-mnt
+          BTRFS_MNT=$PWD/btrfs-mnt
+          mkdir -p "$MNT" "$BTRFS_MNT"
+          sudo mount -o loop,ro rootfs-src.btrfs "$BTRFS_MNT"
+          trap 'sudo umount "$MNT" 2>/dev/null || true; sudo umount "$BTRFS_MNT" 2>/dev/null || true' EXIT
+
+          test -d "$BTRFS_MNT/usr/trim" || { echo "ERROR: extracted partition is not fnOS rootfs (missing /usr/trim)"; exit 1; }
+          test -f "$BTRFS_MNT/etc/debian_version" || { echo "ERROR: fnOS rootfs missing /etc/debian_version"; exit 1; }
+          echo "fnOS Debian version: $(cat "$BTRFS_MNT/etc/debian_version")"
+
+          # 目标：7GiB ext4 初始镜像；首次启动由 fnos-ax1800-growroot 扩展到 p29 整分区。
+          sudo rm -f rootfs-final.ext4
+          mke2fs -t ext4 -O ^orphan_file -F -L rootfs -b 4096 -m 1 rootfs-final.ext4 7168M
+          sudo mount -o loop rootfs-final.ext4 "$MNT"
+          sudo rsync -aHAX --numeric-ids "$BTRFS_MNT"/ "$MNT"/
+          sudo umount "$BTRFS_MNT"
+          rm -f rootfs-src.btrfs
+          df -h /
+
+          # 内核模块、固件与 modules-load
+          sudo mkdir -p "$MNT/lib/modules/${KERNEL_VERSION}" "$MNT/lib/firmware" "$MNT/etc/modules-load.d"
+          sudo cp -a --remove-destination stage/modules/. "$MNT/lib/modules/${KERNEL_VERSION}/"
+          sudo find "$MNT/lib/firmware" -maxdepth 1 -type l \( -name 'regulatory.db' -o -name 'regulatory.db.p7s' \) -delete
+          sudo cp -a --remove-destination stage/firmware/. "$MNT/lib/firmware/"
+          for f in regulatory.db regulatory.db.p7s; do
+            if [ ! -f "$MNT/lib/firmware/$f" ] && [ -f "$MNT/lib/firmware/$f-debian" ]; then
+              sudo cp -a "$MNT/lib/firmware/$f-debian" "$MNT/lib/firmware/$f"
+            fi
+          done
+          test -f "$MNT/lib/firmware/regulatory.db" || { echo "ERROR: regulatory.db missing after firmware copy"; exit 1; }
+          test -f "$MNT/lib/firmware/regulatory.db.p7s" || { echo "ERROR: regulatory.db.p7s missing after firmware copy"; exit 1; }
+          sudo cp stage/modules-load.txt "$MNT/etc/modules-load.d/openwrt.conf"
+
+          # OpenWrt ath11k 固件平铺与嵌套两种路径都补齐，board-2.bin 使用 ipq-wifi 版本
+          NESTED="$MNT/lib/firmware/ath11k/IPQ6018/hw1.0"
+          FLAT="$MNT/lib/firmware/IPQ6018"
+          sudo mkdir -p "$FLAT" "$NESTED"
+          for f in "$FLAT"/*; do
+            [ -e "$f" ] || continue
+            b=$(basename "$f")
+            [ "$b" = "board-2.bin" ] && continue
+            [ -e "$NESTED/$b" ] || sudo cp -a "$f" "$NESTED/$b"
+          done
+          for f in "$NESTED"/*; do
+            [ -e "$f" ] || continue
+            sudo cp -f "$f" "$FLAT/$(basename "$f")"
+          done
+          test -f "$FLAT/q6_fw.mdt" || { echo "ERROR: missing flat q6_fw.mdt"; exit 1; }
+          test -f "$FLAT/m3_fw.mdt" || { echo "ERROR: missing flat m3_fw.mdt"; exit 1; }
+
+          # 板级 overlay（强制 root 属主）
+          sudo cp -a --no-preserve=ownership files/rootfs/. "$MNT/"
+          sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/etc/modules-load.d" "$MNT/etc/NetworkManager" "$MNT/etc/network" "$MNT/usr/local/sbin" "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf"
+          sudo chmod 755 "$MNT/usr/local/sbin/fnos-ax1800-"*
+          sudo chmod 600 "$MNT/etc/NetworkManager/system-connections/ax1800-wan.nmconnection"
+          sudo chmod 644 "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf"
+
+          # 启用板级与 SSH 服务
+          WANTS="$MNT/etc/systemd/system/multi-user.target.wants"
+          sudo mkdir -p "$WANTS" "$MNT/etc/systemd/system/ssh.service.wants" "$MNT/etc/systemd/system/sysinit.target.wants"
+          for u in fnos-ax1800-growroot.service fnos-ax1800-network.service fnos-ax1800-dhcp.service fnos-ax1800-led.service fnos-ax1800-ssh-keygen.service; do
+            sudo ln -sfn "/etc/systemd/system/$u" "$WANTS/$u"
+          done
+          sudo ln -sfn /etc/systemd/system/fnos-ax1800-cal.service "$WANTS/fnos-ax1800-cal.service"
+          sudo ln -sfn /etc/systemd/system/fnos-ax1800-cal.service "$MNT/etc/systemd/system/sysinit.target.wants/fnos-ax1800-cal.service"
+          sudo ln -sfn /etc/systemd/system/fnos-ax1800-ssh-keygen.service "$MNT/etc/systemd/system/ssh.service.wants/fnos-ax1800-ssh-keygen.service"
+          sudo ln -sfn /usr/lib/systemd/system/ssh.service "$WANTS/ssh.service"
+          sudo ln -sfn /lib/systemd/system/NetworkManager.service "$WANTS/NetworkManager.service"
+          sudo rm -f "$MNT/etc/ssh/sshd_not_to_be_run"
+          sudo mkdir -p "$MNT/etc/ssh/sshd_config.d"
+          test -f "$MNT/etc/ssh/sshd_config" || { echo "ERROR: sshd_config missing"; exit 1; }
+          grep -q '^Include /etc/ssh/sshd_config.d' "$MNT/etc/ssh/sshd_config" || echo 'Include /etc/ssh/sshd_config.d/*.conf' | sudo tee -a "$MNT/etc/ssh/sshd_config" >/dev/null
+
+          # 屏蔽无硬件/高内存占用或默认无效的服务（fnOS 核心 trim 服务保持启用）
+          for u in openvswitch-switch.service ovs-vswitchd.service ovsdb-server.service ovs-record-hostname.service \
+                   docker.service containerd.service libvirtd.service libvirt-guests.service minidlna.service; do
+            sudo find "$MNT/etc/systemd/system" -type l \( -path '*.wants/*' -o -path '*.requires/*' \) -name "$u" -delete 2>/dev/null || true
+            sudo ln -sfn /dev/null "$MNT/etc/systemd/system/$u"
+          done
+
+          # SSH host key 预生成，root 密码设为 root
+          SSHDIR="$MNT/etc/ssh"
+          for t in rsa ecdsa ed25519; do
+            if [ ! -s "$SSHDIR/ssh_host_${t}_key" ]; then
+              sudo ssh-keygen -q -t "$t" -N '' -C "root@ax1800pro-fnos" -f "$SSHDIR/ssh_host_${t}_key"
+            fi
+            sudo chmod 600 "$SSHDIR/ssh_host_${t}_key"
+            sudo chmod 644 "$SSHDIR/ssh_host_${t}_key.pub"
+          done
+          sudo chown -R root:root "$SSHDIR"
+          sudo chmod 755 "$SSHDIR" "$SSHDIR/sshd_config.d"
+          HASH=$(openssl passwd -6 -salt fnos root)
+          sudo python3 - "$MNT/etc/shadow" "$HASH" <<'PY'
+          import sys
+          p, h = sys.argv[1], sys.argv[2]
+          lines = open(p).read().splitlines()
+          out = []
+          for line in lines:
+              if line.startswith('root:'):
+                  parts = line.split(':')
+                  parts[1] = h
+                  line = ':'.join(parts)
+              out.append(line)
+          open(p, 'w').write('\n'.join(out) + '\n')
+          PY
+
+          # 模块依赖
+          MODDIR="$MNT/lib/modules/${KERNEL_VERSION}"
+          sudo touch "$MODDIR/modules.order"
+          if [ -f "$MODDIR/modules.builtin" ]; then
+            sudo sed -i -E 's#^([^/[:space:]].*\.ko)$#kernel/\1#' "$MODDIR/modules.builtin"
+          fi
+          if [ -f "$MODDIR/modules.builtin.modinfo" ]; then
+            sudo sed -i -E 's#^([^/:[:space:]].*\.ko):#kernel/\1:#' "$MODDIR/modules.builtin.modinfo"
+          fi
+          sudo depmod -a -b "$MNT" "${KERNEL_VERSION}"
+          sudo test -s "$MODDIR/modules.dep"
+          echo "modules.dep lines: $(sudo wc -l < "$MODDIR/modules.dep")"
+
+          # 清理旧日志、缓存与运行时状态
+          sudo find "$MNT/var/log" -mindepth 1 -maxdepth 1 ! -name journal -exec rm -rf {} + 2>/dev/null || true
+          sudo mkdir -p "$MNT/var/log/journal"
+          sudo find "$MNT/var/log/journal" -mindepth 1 -delete 2>/dev/null || true
+          for d in tmp var/tmp run var/cache var/backups var/lib/apt/lists; do
+            if [ -d "$MNT/$d" ]; then sudo find "$MNT/$d" -mindepth 1 -delete 2>/dev/null || true; fi
+          done
+          sudo rm -rf "$MNT/root/.cache" "$MNT"/root/.*history "$MNT"/root/.wget-hsts "$MNT"/root/.python_history 2>/dev/null || true
+          printf '%s\n' "$(date -u '+%Y-%m-%d %H:%M:%S')" | sudo tee "$MNT/etc/fake-hwclock.data" >/dev/null 2>&1 || true
+
+          # 构建门禁
+          test -f "$MNT/etc/systemd/system/fnos-ax1800-network.service" || { echo "ERROR: network unit missing"; exit 1; }
+          test -f "$MNT/etc/systemd/system/fnos-ax1800-dhcp.service" || { echo "ERROR: dhcp unit missing"; exit 1; }
+          test -f "$MNT/etc/fnos-dhcp.conf" || { echo "ERROR: dhcp config missing"; exit 1; }
+          test -x "$MNT/usr/local/sbin/fnos-ax1800-network" || { echo "ERROR: network script missing"; exit 1; }
+          test -x "$MNT/usr/local/sbin/fnos-ax1800-growroot" || { echo "ERROR: growroot script missing"; exit 1; }
+          grep -q '^/dev/mmcblk0p29 / ext4' "$MNT/etc/fstab" || { echo "ERROR: fstab root is not p29"; exit 1; }
+          grep -q '^/dev/mmcblk0p26 none swap sw 0 0$' "$MNT/etc/fstab" || { echo "ERROR: fstab swap p26 missing"; exit 1; }
+          grep -q 'mmcblk0p29' "$MNT/usr/local/sbin/fnos-ax1800-growroot" || { echo "ERROR: growroot not using p29"; exit 1; }
+          grep -q '192.168.1.1/24' "$MNT/usr/local/sbin/fnos-ax1800-network" || { echo "ERROR: LAN IP not 192.168.1.1"; exit 1; }
+          grep -q 'for n in lan1 lan2 lan3; do' "$MNT/usr/local/sbin/fnos-ax1800-network" || { echo "ERROR: network script must bridge lan1/lan2/lan3 only"; exit 1; }
+          ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/fnos-ax1800-network" || { echo "ERROR: network script references NSS"; exit 1; }
+          grep -q 'br-lan1' "$MNT/etc/fnos-dhcp.conf" || { echo "ERROR: dhcp not bound to br-lan1"; exit 1; }
+          test -L "$WANTS/ssh.service" || { echo "ERROR: ssh.service not enabled"; exit 1; }
+          test -L "$WANTS/fnos-ax1800-dhcp.service" || { echo "ERROR: dhcp service not enabled"; exit 1; }
+          test -f "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" || { echo "ERROR: ssh drop-in missing"; exit 1; }
+          grep -q 'PermitRootLogin yes' "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" || { echo "ERROR: root ssh not enabled"; exit 1; }
+          test -x "$MNT/usr/trim/bin/network_service" || echo "WARN: /usr/trim/bin/network_service not found"
+          for fwdir in "$MNT/lib/firmware/ath11k/IPQ6018/hw1.0" "$MNT/lib/firmware/IPQ6018"; do
+            test "$(sudo sha256sum "$fwdir/q6_fw.b03" | awk '{print $1}')" = "ecb4df2f80d83562e409dc07ff6f9222d82ddde7858919e5e9d02c45a5a6c9e8" || { echo "ERROR: WiFi q6 firmware is not verified 2.5.0.1-03982 in $fwdir"; exit 1; }
+            test "$(sudo sha256sum "$fwdir/m3_fw.b02" | awk '{print $1}')" = "34f31309c99d4a9068f4e632fdfc83eebe21544b1bd6d69b8667fe6619d57884" || { echo "ERROR: WiFi m3 firmware is not verified 2.5.0.1-03982 in $fwdir"; exit 1; }
+          done
+          for wm in cfg80211 mac80211 qcom_q6v5_wcss_sec ath11k ath11k_ahb; do
+            find "$MODDIR" -name "$wm.ko" -print -quit | grep -q . || { echo "ERROR: WiFi module missing: $wm.ko"; exit 1; }
+          done
+          echo "fnOS rootfs prepared; size:"
+          sudo du -sh "$MNT"
+
+          sudo umount "$MNT"
+          trap - EXIT
+          sudo umount "$BTRFS_MNT" 2>/dev/null || true
+
+      - name: Build ext4 rootfs image
+        run: |
+          set -euo pipefail
+          sudo e2fsck -fy rootfs-final.ext4 || true
+          sudo e2fsck -fn rootfs-final.ext4
+          ls -lh rootfs-final.ext4
+          sudo debugfs -R "ls -l /lib/modules/${KERNEL_VERSION}" rootfs-final.ext4 | head -15
+          sudo debugfs -R 'cat /etc/fstab' rootfs-final.ext4
+          mkdir -p release
+          xz -T0 -3 --check=crc32 -c rootfs-final.ext4 > release/fnos-rootfs-ax1800pro.ext4.xz
+          cp fnos-kernel.itb release/
+          cp scripts/install-to-emmc.sh release/
+          cp kernel-version.txt release/mainline-kernel-version.txt
+          {
+            echo "kernel_flavor=mainline"
+            echo "kernel_version=${KERNEL_VERSION}"
+            echo "kernel_source=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz"
+            echo "board_patchset=openwrt-qualcommax-134+generic-24+backport-7"
+            echo "fnos_version=${FNOS_VERSION}"
+            echo "fnos_image=${FNOS_IMG_FILENAME}"
+            echo "fnos_image_md5=${FNOS_IMG_MD5}"
+          } > release/build-versions.txt
+          (cd release && sha256sum * > sha256sums.txt)
+          ls -lh release
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          NOTES="fnOS ARM64（${FNOS_VERSION} / ${FNOS_IMG_FILENAME}）适配京东云亚瑟 AX1800 Pro（IPQ6000，eMMC）—— **ax1800pro-fnos 主线内核版**（使用 kernel.org 主线 Linux ${KERNEL_VERSION}，仅提取官方 fnOS Debian 12 ARM64 rootfs 分区并叠加板级适配）
+          - 内核源码：主线 Linux ${KERNEL_VERSION}（kernel.org），使用 arm64 主线官方 defconfig 基线 + 裁剪/功能片段
+          - 启动修复：FIT load/entry 固定为 0x40200000，避开 0x44000000 U-Boot 槽缓冲；构建门禁要求未压缩 Image < 62MiB、FIT load/entry = 0x40200000、FIT < 64MiB（p16 槽）
+          - 板级适配：应用 134 个 OpenWrt qualcommax 补丁 + 24 个 generic pending-6.18 补丁 + 7 个 backport 补丁，叠加 qualcommax/files 驱动（EDMA/PPE/PCS uniphy 等）、亚瑟 ipq6000-re-ss-01 DTS（物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、WAN=wan）
+          - 用户态：官方 fnOS ARM64 1.2.1011（NanoPi R2S 镜像中的 Debian 12 rootfs，未裁剪 fnOS 核心服务），根分区 p29 首次启动自动扩容，保留 fnOS Web/trim 服务
+          - 网络：LAN 网桥 br-lan1（lan1/lan2/lan3 桥接）默认 192.168.1.1/24，内置 dnsmasq DHCP（192.168.1.100-250），物理 WAN 口 wan 由 NetworkManager 作为 DHCP 客户端
+          - 无线：主线内核 + 已验证 IPQ6018 2.5.0.1-03982 固件与 board-2.bin 已装入 rootfs；首版暂未启用 fnOS 侧 WiFi AP（待实机调试）
+          - 安装：分区布局与 iNextOS 统一：p16 内核 + p29 rootfs，安装脚本不改 p17/p18/p27/p28；在过渡固件中执行 install-to-emmc.sh flash；SSH root 密码：root
+          - 注意：fnOS 官方 ARM 建议 2GB 以上内存，AX1800 Pro 1GB 属试验性移植，Docker/libvirtd/minidlna 已默认屏蔽以节省内存。"
+          gh release create "$RELEASE_TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "fnOS AX1800 Pro 主线内核测试版 $RELEASE_TAG" \
+            --notes "$NOTES"
+
+  cleanup:
+    name: Cleanup old releases, tags and runs
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Keep latest release, tag and workflow run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/cleanup-github.sh

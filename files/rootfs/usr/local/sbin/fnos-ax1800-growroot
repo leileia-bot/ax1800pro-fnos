@@ -1,0 +1,24 @@
+#!/bin/bash
+# 首次从较小的 rootfs 镜像启动到 p29 后，在线扩展 ext4 到整个分区。
+set -u
+LOG=/var/log/fnos-growroot.log
+mkdir -p /var/log
+exec >>"$LOG" 2>&1
+echo "[$(date '+%F %T')] ===== fnos-ax1800-growroot start ====="
+ROOT=$(findmnt -n -o SOURCE / 2>/dev/null | head -n1 || true)
+echo "root source: $ROOT"
+if [ "$ROOT" != "/dev/mmcblk0p29" ]; then
+  echo "root is not /dev/mmcblk0p29, skip"
+  exit 0
+fi
+command -v resize2fs >/dev/null 2>&1 || { echo "resize2fs not found, skip"; exit 0; }
+BLK=$(blockdev --getbsz /dev/mmcblk0p29 2>/dev/null || echo 4096)
+DEV_BYTES=$(blockdev --getsize64 /dev/mmcblk0p29 2>/dev/null || echo 0)
+FS_BLOCKS=$(dumpe2fs -h /dev/mmcblk0p29 2>/dev/null | awk -F: '/^Block count:/{gsub(/[[:space:]]/,"",$2); print $2; exit}')
+if [ -n "${FS_BLOCKS:-}" ] && [ "$DEV_BYTES" -gt $((FS_BLOCKS * BLK)) ]; then
+  echo "growing filesystem: $((FS_BLOCKS * BLK)) -> $DEV_BYTES bytes"
+  resize2fs /dev/mmcblk0p29 || true
+else
+  echo "filesystem already fills partition"
+fi
+echo "[$(date '+%F %T')] ===== fnos-ax1800-growroot end ====="

@@ -1,0 +1,13 @@
+[Unit]
+Description=Ensure fnOS SSH host keys and ownership
+Before=ssh.service sshd.service
+After=local-fs.target
+ConditionPathExists=!/etc/ssh/sshd_not_to_be_run
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-ax1800-ssh-keygen
+
+[Install]
+WantedBy=multi-user.target ssh.service
