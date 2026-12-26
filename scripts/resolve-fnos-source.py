@@ -27,9 +27,13 @@ def main():
         raise SystemExit("ERROR: 无法从 fnnas.com/download-arm 解析 NanoPi R2S 镜像地址")
     vm = re.search(r"/arm/image/([0-9.]+)/nanopi-r2s/", url)
     version = vm.group(1) if vm else "unknown"
+    # iso.liveupdate.fnnas.com 会对部分数据中心 IP 返回 403；官网提供的雷神下载源
+    # 是同一 CDN 的源站（http://thunder.liveupdate.fnnas.com:8080/...），可正常直连。
+    thunder_url = url.replace("https://iso.liveupdate.fnnas.com", "http://thunder.liveupdate.fnnas.com:8080")
     vals = {
         "FNOS_VERSION": version,
-        "FNOS_IMG_URL": url,
+        "FNOS_IMG_URL": thunder_url,
+        "FNOS_IMG_URL_ALT": url,
         "FNOS_IMG_FILENAME": filename,
         "FNOS_IMG_MD5": md5.lower(),
         "FNOS_CACHE_KEY": f"fnos-{version}-{filename}-{md5.lower()}",

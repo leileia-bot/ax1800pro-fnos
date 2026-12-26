@@ -223,8 +223,11 @@ jobs:
           if [ ! -s fnos-cache/fnos.img.gz ]; then
             ok=0
             for i in 1 2 3 4 5 6; do
-              echo "download attempt $i: $FNOS_IMG_URL"
-              if curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o fnos-cache/fnos.img.gz "$FNOS_IMG_URL"; then ok=1; break; fi
+              for src in "$FNOS_IMG_URL" "$FNOS_IMG_URL_ALT"; do
+                echo "download attempt $i: $src"
+                if curl -fL --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o fnos-cache/fnos.img.gz "$src"; then ok=1; break 2; fi
+                rm -f fnos-cache/fnos.img.gz
+              done
               sleep 10
             done
             [ "$ok" = 1 ] || { echo "ERROR: fnOS 镜像下载失败"; exit 1; }
