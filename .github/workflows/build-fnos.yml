@@ -351,6 +351,7 @@ jobs:
             "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fnos-wifi-manager.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" \
             "$MNT/root/install-to-emmc.sh" "$MNT/vol1"
           sudo chmod 755 "$MNT/usr/local/sbin/fnos-ax1800-"* "$MNT/usr/local/sbin/fnos-wifi-"* \
+            "$MNT/usr/local/sbin/switch-bootslot-fnos.py" \
             "$MNT/usr/local/sbin/mount" "$MNT/usr/local/sbin/fnos-volumes" "$MNT/usr/trim/bin/mdadm" "$MNT/root/install-to-emmc.sh"
           sudo chmod 600 "$MNT/etc/NetworkManager/system-connections/ax1800-wan.nmconnection"
           sudo chmod 644 "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" "$MNT/etc/fnos-wifi-manager.conf" \
@@ -412,6 +413,9 @@ jobs:
           test -f "$MNT/usr/trim/bin/mdadm" && test ! -L "$MNT/usr/trim/bin/mdadm" || { echo "ERROR: mdadm wrapper must be regular file"; exit 1; }
           test -x "$MNT/usr/local/sbin/mount" || { echo "ERROR: mount wrapper missing"; exit 1; }
           test -x "$MNT/usr/local/sbin/fnos-volumes" || { echo "ERROR: fnos-volumes missing"; exit 1; }
+          test -x "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: switch-bootslot-fnos.py missing"; exit 1; }
+          grep -q '/dev/mmcblk0p2' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: bootslot script missing main BOOTCONFIG"; exit 1; }
+          grep -q '/dev/mmcblk0p3' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: bootslot script missing backup BOOTCONFIG"; exit 1; }
           test -L "$WANTS/fnos-volumes.service" || { echo "ERROR: fnos-volumes not enabled"; exit 1; }
           test -L "$WANTS/zramswap.service" || { echo "ERROR: zramswap not enabled"; exit 1; }
           test -L "$WANTS/fnos-wifi-manager.service" || { echo "ERROR: wifi manager not enabled"; exit 1; }

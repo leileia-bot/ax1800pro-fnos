@@ -44,6 +44,16 @@ Release 资产（过渡固件安装器按此名称拉取）：
 - SSH：root / `root`，端口 22
 - fnOS 管理页：`http://192.168.1.1`（首次启动后按 fnOS 初始化流程操作）
 
+## 从 fnOS 返回过渡固件（槽 B）
+
+fnOS 内置 `/usr/local/sbin/switch-bootslot-fnos.py`，SSH 登录 fnOS 后执行一条命令即可切回槽 B 并重启：
+
+```sh
+python3 /usr/local/sbin/switch-bootslot-fnos.py 1 && sync && reboot
+```
+
+脚本会同步改写主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW`，看到 `bootslot=1 written, matched=3` 后会自动重启进入槽 B（p17+p27）过渡固件。把参数改为 `0` 则切回槽 A（fnOS）。旧镜像若还没有该脚本，可通过 U-Boot Web failsafe 切回槽 B。
+
 ## 说明
 
 - `/etc/device_info` 由 NanoPi R3S LTS 改为 AX1800 Pro 标识（`boot_brand=ax1800pro`、`boot_board=ax1800pro`、`boot_family=ipq60xx`、`boot_mode=uboot`）。
