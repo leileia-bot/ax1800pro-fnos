@@ -431,6 +431,8 @@ jobs:
           test "$(sudo find "$MNT/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 || { echo "ERROR: stale kernel modules left"; exit 1; }
           test -d "$MNT/usr/lib/modules/${KERNEL_VERSION}" || { echo "ERROR: built kernel modules not installed"; exit 1; }
           ! grep -q '^/boot ' "$MNT/etc/fstab" && ! grep -q ' /boot ' "$MNT/etc/fstab" || { echo "ERROR: stale R3S /boot fstab entry"; exit 1; }
+          ! grep -q ' /vol1 ' "$MNT/etc/fstab" || { echo "ERROR: /vol1 must not be pre-mounted by fstab; fnOS storage manager manages it"; exit 1; }
+          grep -q '^ConditionPathIsMountPoint=/vol1$' "$MNT/etc/systemd/system/docker.service.d/10-fnos-volumes.conf" || { echo "ERROR: docker must wait for /vol1 mount point"; exit 1; }
           ! test -e "$MNT/etc/systemd/system/fnos-agent-tunnel.service" && ! test -e "$WANTS/fnos-agent-tunnel.service" || { echo "ERROR: tunnel must not be integrated"; exit 1; }
           grep -q '^country_code=CN$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q '^channel=36$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q '^ieee80211ax=1$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q 'vht_oper_chwidth=1' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" || { echo "ERROR: fnOS 5G 默认值不是 CN/ch36/80MHz/11ax"; exit 1; }
           grep -q '^country_code=CN$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" && grep -q '^channel=1$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" && grep -qF 'ht_capab=[SHORT-GI-20]' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" || { echo "ERROR: fnOS 2.4G 默认值不是 CN/ch1/20MHz"; exit 1; }
@@ -483,8 +485,8 @@ jobs:
           - 已处理：首次启动 ART 校准竞态（`fnos-ax1800-cal` 完成后自动重绑定 ath11k 重新加载固件）；主线内核缺少 fnOS 私有 `/dev/trim-trashbin` 设备，使用 tmpfiles FIFO 占位避免 `trim_trashbind` 重启循环（内核回收站联动仍不可用）
           - 已处理启动失败服务：exim4 缺失日志目录（tmpfiles 预建 `/var/log/exim4`）；nut-server 无 UPS 时允许空设备启动；docker 默认选择 `/vol1/docker` 数据卷；smartmontools 无 SMART 设备（exit 17）按正常结束处理；resize-rootfs 根分区非最后分区时干净退出
           - 明确约束：**不集成反向 SSH 透传/ntfy**；**不屏蔽/不禁用任何 fnOS 插件或服务**；`mediasrv`、ZFS 等非启动失败类原生日志保留，`systemctl --failed` 无失败单元
-          - 分区：fnOS 专用 GPT（p27 过渡 1GiB / p28 3GiB / p29 固定 10GiB rootfs / p30 剩余空间 fnOS 存储 /vol1），与过渡固件安装器配套
-          - 安装：过渡固件「固件安装器 → fnOS」直接使用本 Release；或 SSH 使用 install-to-emmc.sh 刷 p16 内核 + p29 rootfs，并格式化 p30；root 密码 root"
+          - 分区：fnOS 专用 GPT（p27 过渡 1GiB / p28 3GiB / p29 固定 10GiB rootfs / p30 剩余空间由 fnOS 首次启动创建存储空间挂载 /vol1），与过渡固件安装器配套
+          - 安装：过渡固件「固件安装器 → fnOS」直接使用本 Release；或 SSH 使用 install-to-emmc.sh 刷 p16 内核 + p29 rootfs，并清空 p30 文件系统签名；root 密码 root；**首次启动登录 fnOS 后在「系统设置 → 存储空间管理」中创建存储空间，由 fnOS 原生格式化 p30 并挂载到 /vol1（Docker 等 /vol1 挂载后才启动）**"
           gh release create "$RELEASE_TAG" \
             release/fnos-kernel.itb \
             release/fnos-rootfs-ax1800pro.ext4.xz \

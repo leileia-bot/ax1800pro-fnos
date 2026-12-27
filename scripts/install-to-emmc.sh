@@ -57,13 +57,11 @@ case "$ROOTFS" in
 esac
 sync
 
-echo "== 格式化 p30 为 fnOS 存储分区（ext4，${P30_GIB}GiB）=="
-if command -v mkfs.ext4 >/dev/null 2>&1; then
-  mkfs.ext4 -F -L fnos_data -m 1 /dev/mmcblk0p30
-elif command -v mke2fs >/dev/null 2>&1; then
-  mke2fs -t ext4 -F -L fnos_data -m 1 /dev/mmcblk0p30
+echo "== 清理 p30 残留文件系统签名（${P30_GIB}GiB，留待 fnOS 首次启动创建存储空间）=="
+if command -v wipefs >/dev/null 2>&1; then
+  wipefs -a /dev/mmcblk0p30 || true
 else
-  echo "警告: 找不到 mkfs.ext4/mke2fs，p30 将在 fnOS 首次启动时格式化"
+  dd if=/dev/zero of=/dev/mmcblk0p30 bs=1M count=8 conv=fsync
 fi
 sync
-echo "写入完成：p16 内核 + p29 rootfs（10GiB）+ p30 fnos_data（${P30_GIB}GiB）；未自动重启，请手动 reboot。"
+echo "写入完成：p16 内核 + p29 rootfs（10GiB）；p30 留空待 fnOS 存储管理页创建存储空间（${P30_GIB}GiB）；未自动重启，请手动 reboot。"
