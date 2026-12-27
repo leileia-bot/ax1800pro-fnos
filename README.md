@@ -48,7 +48,8 @@ Release 资产（过渡固件安装器按此名称拉取）：
   - 5G：`wlan0`，CN，信道 36，80 MHz，802.11ax（WiFi 6）
   - 2.4G：`wlan1`，CN，信道 1，20 MHz
   - SSID：`AX1800Pro-fnOS`，默认密码 `12345678`
-- WiFi 管理页：`http://192.168.1.1:8099`，默认登录账号 `admin`，默认登录密码 `fnoswifi`
+- WiFi 管理页：`http://192.168.1.1:8099`（或同源 `http://192.168.1.1:5666/wifi/`），默认登录账号 `admin`，默认登录密码 `fnoswifi`；页面内账号密码登录并保持 cookie 会话，同时保留 Basic 认证兼容脚本访问
+- fnOS 桌面快捷方式：`WiFi 管理` 图标通过同源 `/wifi/` 以 `iframe` 方式在 fnOS 窗口内打开，由 `fnos-ax1800-wifi-shortcut.service` 在启动后自动注册
 - SSH：root / `root`，端口 22
 - fnOS 管理页：`http://192.168.1.1`（首次启动后按 fnOS 初始化流程操作）
 

@@ -1,0 +1,69 @@
+#!/bin/sh
+# 在 fnOS 桌面注册 WiFi 管理入口（iframe 同源 /wifi/），并在启动后确保条目存在。
+set -eu
+
+SQL=/tmp/.fnos-ax1800-wifi-shortcut.sql
+trap 'rm -f "$SQL"' EXIT
+umask 077
+
+psql_sac() {
+  su -s /bin/sh postgres -c "cd /tmp && /usr/bin/psql -At -d trim_sac $*" 2>/dev/null
+}
+
+# 等待 fnOS 桌面数据库完成初始化（内置条目由 trim_sac 写入）。
+i=0
+while [ "$i" -lt 60 ]; do
+  if psql_sac "-c \"SELECT 1 FROM entry LIMIT 1\"" | grep -q '^1$'; then
+    break
+  fi
+  i=$((i + 1))
+  sleep 1
+done
+psql_sac "-c \"SELECT 1 FROM entry WHERE source='built-in' LIMIT 1\"" | grep -q '^1$' || {
+  echo "fnos-ax1800-wifi-shortcut: trim_sac entry table is not ready" >&2
+  exit 1
+}
+
+UIDS=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 {print $3} $1 == "admin" && $3 < 1000 {print $3}' | sort -nu)
+[ -n "$UIDS" ] || UIDS=1000
+
+{
+  echo 'BEGIN;'
+  echo "DELETE FROM user_desktop_entry WHERE app_name = 'trim.wifi-manager' AND service_name = 'trim.wifi-manager';"
+  echo "DELETE FROM entry WHERE app_name = 'trim.wifi-manager' AND service_name = 'trim.wifi-manager';"
+  cat <<'SQLENTRY'
+INSERT INTO entry (
+  source, app_name, service_name, app_id, app_type, title, "desc", icon, open_type,
+  gateway_socket, gateway_prefix, url, full_url, fn_connect_allow_proxy,
+  is_admin, is_display, display_order, status, feature, app_source, file, state,
+  micro_app, native_app, install_time, update_time, created_at, updated_at
+) VALUES (
+  'shortcut', 'trim.wifi-manager', 'trim.wifi-manager', 'trim.wifi-manager',
+  'url',
+  '{"zh-CN":"WiFi 管理","zh-TW":"WiFi 管理","en-US":"WiFi Manager"}',
+  '""',
+  '/wifi/icon.png',
+  'iframe', '', '',
+  '{"path":"/wifi/"}',
+  '/wifi/', 0,
+  false, true,
+  (SELECT COALESCE(MAX(display_order), 0) + 10 FROM entry),
+  NULL, '{}', '', '[]', 'running',
+  false, false, now(), now(), now(), now()
+);
+SQLENTRY
+  for uid in $UIDS; do
+    echo "INSERT INTO user_desktop_entry ("
+    echo "  uid, parent_id, item_type, app_name, service_name, entry_id,"
+    echo "  name, folder_path, sort, is_deleted, created_at, updated_at"
+    echo ") SELECT $uid, 0, 'entry', 'trim.wifi-manager', 'trim.wifi-manager', id,"
+    echo "  '', '', COALESCE((SELECT MAX(sort) + 10 FROM user_desktop_entry WHERE uid = $uid), 10),"
+    echo "  false, now(), now()"
+    echo "FROM entry WHERE source = 'shortcut' AND app_name = 'trim.wifi-manager' AND service_name = 'trim.wifi-manager';"
+  done
+  echo 'COMMIT;'
+} > "$SQL"
+chmod 644 "$SQL"
+# 备份当前两条记录所在表，便于回退
+su -s /bin/sh postgres -c "cd /tmp && pg_dump -d trim_sac -t entry -t user_desktop_entry" > /tmp/fnos-wifi-shortcut-backup.sql 2>/dev/null || true
+su -s /bin/sh postgres -c "cd /tmp && /usr/bin/psql -v ON_ERROR_STOP=1 -q -d trim_sac -f '$SQL'" 2>/dev/null

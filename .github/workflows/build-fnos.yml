@@ -345,18 +345,26 @@ jobs:
           sudo rm -f "$MNT/usr/trim/bin/mdadm"
           sudo cp -a --remove-destination --no-preserve=ownership files/rootfs/. "$MNT/"
           sudo cp scripts/install-to-emmc.sh "$MNT/root/install-to-emmc.sh"
+          # fnOS 会监控并恢复 /usr/trim/nginx 与 www；把 /wifi/ 同源代理同步进恢复包，避免启动后被还原掉。
+          test -f "$MNT/usr/trim/share/.restore/ng.conf.zip" || { echo "ERROR: fnOS nginx restore archive missing"; exit 1; }
+          command -v zip >/dev/null 2>&1 || { echo "ERROR: zip tool missing"; exit 1; }
+          (cd "$MNT/usr/trim/nginx/conf" && sudo zip -q -g "$MNT/usr/trim/share/.restore/ng.conf.zip" conf.d/99-fnos-wifi-manager.conf)
+          sudo chown root:root "$MNT/usr/trim/share/.restore/ng.conf.zip"
+          sudo chmod 644 "$MNT/usr/trim/share/.restore/ng.conf.zip"
           sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/etc/modules-load.d" \
             "$MNT/etc/NetworkManager" "$MNT/etc/network" "$MNT/etc/hostapd" "$MNT/etc/default" \
             "$MNT/etc/device_info" "$MNT/usr/local/sbin" "$MNT/usr/local/share/fnos-wifi-manager" "$MNT/usr/trim/bin" \
             "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fnos-wifi-manager.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" \
-            "$MNT/usr/lib/tmpfiles.d" "$MNT/root/install-to-emmc.sh" "$MNT/usr/trim/etc/dockermgr.conf" "$MNT/vol1"
+            "$MNT/usr/lib/tmpfiles.d" "$MNT/root/install-to-emmc.sh" "$MNT/usr/trim/etc/dockermgr.conf" "$MNT/vol1" \
+            "$MNT/usr/trim/nginx/conf/conf.d/99-fnos-wifi-manager.conf"
           sudo chmod 755 "$MNT/usr/local/sbin/fnos-ax1800-"* "$MNT/usr/local/sbin/fnos-wifi-"* \
             "$MNT/usr/local/sbin/switch-bootslot-fnos.py" \
             "$MNT/usr/local/sbin/mount" "$MNT/usr/local/sbin/fnos-volumes" "$MNT/usr/trim/bin/mdadm" "$MNT/root/install-to-emmc.sh"
           sudo chmod 600 "$MNT/etc/NetworkManager/system-connections/"*.nmconnection
           sudo chmod 644 "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" "$MNT/etc/fnos-wifi-manager.conf" \
             "$MNT/etc/hostapd/"*.conf "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" "$MNT/etc/default/zramswap" \
-            "$MNT/etc/device_info/"* "$MNT/usr/lib/tmpfiles.d/"*.conf "$MNT/usr/trim/etc/dockermgr.conf"
+            "$MNT/etc/device_info/"* "$MNT/usr/lib/tmpfiles.d/"*.conf "$MNT/usr/trim/etc/dockermgr.conf" \
+            "$MNT/usr/trim/nginx/conf/conf.d/99-fnos-wifi-manager.conf"
 
           # Enable hardware-board services only (all stock fnOS service symlinks preserved untouched).
           WANTS="$MNT/etc/systemd/system/multi-user.target.wants"
@@ -365,6 +373,7 @@ jobs:
           for u in fnos-ax1800-growroot.service fnos-ax1800-network.service fnos-ax1800-dhcp.service \
                    fnos-ax1800-led.service fnos-ax1800-ssh-keygen.service fnos-ax1800-wifi-ap.service \
                    fnos-ax1800-wifi-5g.service fnos-ax1800-wifi-2g.service fnos-wifi-manager.service \
+                   fnos-ax1800-wifi-shortcut.service \
                    fnos-volumes.service ssh.service NetworkManager.service zramswap.service; do
             case "$u" in
               ssh.service|NetworkManager.service|zramswap.service) sudo ln -sfn "/usr/lib/systemd/system/$u" "$WANTS/$u" ;;
@@ -426,6 +435,12 @@ jobs:
           test -L "$WANTS/fnos-volumes.service" || { echo "ERROR: fnos-volumes not enabled"; exit 1; }
           test -L "$WANTS/zramswap.service" || { echo "ERROR: zramswap not enabled"; exit 1; }
           test -L "$WANTS/fnos-wifi-manager.service" || { echo "ERROR: wifi manager not enabled"; exit 1; }
+          test -L "$WANTS/fnos-ax1800-wifi-shortcut.service" || { echo "ERROR: wifi shortcut service not enabled"; exit 1; }
+          test -x "$MNT/usr/local/sbin/fnos-ax1800-wifi-shortcut" || { echo "ERROR: wifi shortcut script missing"; exit 1; }
+          grep -q 'proxy_pass http://127.0.0.1:8099/' "$MNT/usr/trim/nginx/conf/conf.d/99-fnos-wifi-manager.conf" || { echo "ERROR: wifi nginx proxy missing"; exit 1; }
+          unzip -l "$MNT/usr/trim/share/.restore/ng.conf.zip" | grep -q 'conf.d/99-fnos-wifi-manager.conf' || { echo "ERROR: wifi nginx proxy not in fnOS restore archive"; exit 1; }
+          grep -q "'iframe'" "$MNT/usr/local/sbin/fnos-ax1800-wifi-shortcut" || { echo "ERROR: wifi shortcut iframe mode missing"; exit 1; }
+          grep -q 'loginOverlay' "$MNT/usr/local/share/fnos-wifi-manager/index.html" || { echo "ERROR: wifi login overlay missing"; exit 1; }
           test -L "$WANTS/trim_main.service" || { echo "ERROR: stock fnOS plugin/service symlink missing"; exit 1; }
           grep -q '^PERCENT=50$' "$MNT/etc/default/zramswap" && grep -q '^ALGO=zstd$' "$MNT/etc/default/zramswap" || { echo "ERROR: zram config wrong"; exit 1; }
           test "$(sudo find "$MNT/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 || { echo "ERROR: stale kernel modules left"; exit 1; }

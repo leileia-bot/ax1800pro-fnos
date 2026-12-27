@@ -1,0 +1,13 @@
+[Unit]
+Description=fnOS desktop shortcut for AX1800 Pro WiFi manager
+After=postgresql@15-main.service trim_sac.service network.target
+Wants=postgresql@15-main.service trim_sac.service
+ConditionPathExists=/usr/local/share/fnos-wifi-manager/index.html
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fnos-ax1800-wifi-shortcut
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

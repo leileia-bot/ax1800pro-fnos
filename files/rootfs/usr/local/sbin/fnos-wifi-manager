@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """fnOS AX1800 Pro WiFi 管理页后端（标准库，无第三方依赖）"""
 import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -24,6 +26,9 @@ LOG_FILE = '/var/log/fnos-wifi-apply.log'
 STATE_DIR = '/run/fnos-wifi-manager'
 JOB_FILE = os.path.join(STATE_DIR, 'job.json')
 STATUS_FILE = os.path.join(STATE_DIR, 'job-status.json')
+SESSION_SECRET_FILE = '/etc/fnos-wifi-manager.secret'
+SESSION_COOKIE = 'fnos_wifi_session'
+SESSION_TTL = 7 * 24 * 3600
 
 BANDS = {
     '5g': {
@@ -77,6 +82,72 @@ def write_mgmt_conf(cfg):
         f.write('\n'.join(lines) + '\n')
     os.chmod(tmp, 0o600)
     os.replace(tmp, MGMT_CONF)
+
+
+def session_secret():
+    try:
+        with open(SESSION_SECRET_FILE, 'rb') as f:
+            data = f.read()
+        if len(data) >= 32:
+            return data
+    except OSError:
+        pass
+    data = secrets.token_bytes(32)
+    try:
+        tmp = SESSION_SECRET_FILE + '.new'
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+        os.replace(tmp, SESSION_SECRET_FILE)
+    except Exception:
+        pass
+    return data
+
+
+def auth_signature(cfg):
+    if cfg.get('auth_mode') == 'system':
+        try:
+            mtime = os.stat('/etc/shadow').st_mtime_ns
+        except OSError:
+            mtime = 0
+        raw = f"system\0{mtime}"
+    else:
+        raw = f"custom\0{cfg.get('username', '')}\0{cfg.get('password', '')}"
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()
+
+
+def issue_session(username):
+    cfg = read_mgmt_conf()
+    exp = int(time.time()) + SESSION_TTL
+    payload = f"{username}|{exp}|{auth_signature(cfg)}"
+    sig = hmac.new(session_secret(), payload.encode('utf-8'), hashlib.sha256).hexdigest()
+    return base64.urlsafe_b64encode((payload + '|' + sig).encode('utf-8')).decode('ascii').rstrip('=')
+
+
+def verify_session_token(token):
+    try:
+        pad = '=' * (-len(token) % 4)
+        raw = base64.urlsafe_b64decode(token + pad).decode('utf-8')
+        user, exp_s, cfg_sig, sig = raw.split('|')
+        expected = hmac.new(session_secret(), f"{user}|{exp_s}|{cfg_sig}".encode('utf-8'), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, sig):
+            return ''
+        if int(exp_s) <= int(time.time()):
+            return ''
+        if not hmac.compare_digest(cfg_sig, auth_signature(read_mgmt_conf())):
+            return ''
+        return user
+    except Exception:
+        return ''
+
+
+def verify_credentials(username, password, cfg=None):
+    cfg = cfg or read_mgmt_conf()
+    if cfg.get('auth_mode') == 'system':
+        return verify_system_credentials(username, password)
+    ok_user = secrets.compare_digest(str(username).encode('utf-8'), str(cfg.get('username', 'admin')).encode('utf-8'))
+    ok_pass = secrets.compare_digest(str(password).encode('utf-8'), str(cfg.get('password', 'fnoswifi')).encode('utf-8'))
+    return ok_user and ok_pass
 
 
 def verify_system_credentials(username, password, shadow_path='/etc/shadow'):
@@ -452,12 +523,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
 
-    def send_json(self, code, obj):
+    def send_json(self, code, obj, headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode('utf-8')
         self.send_response(code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -476,40 +549,38 @@ class Handler(BaseHTTPRequestHandler):
         except BrokenPipeError:
             pass
 
+    def session_cookie(self):
+        cookie = self.headers.get('Cookie', '')
+        for part in cookie.split(';'):
+            if '=' not in part:
+                continue
+            k, v = part.strip().split('=', 1)
+            if k == SESSION_COOKIE:
+                return verify_session_token(v.strip())
+        return ''
+
+    def cookie_header(self, token):
+        if token is None:
+            return f'{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'
+        return f'{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}'
+
     def check_auth(self):
         cfg = read_mgmt_conf()
+        if self.session_cookie():
+            return cfg
         h = self.headers.get('Authorization', '')
-        if not h.startswith('Basic '):
-            self.auth_fail()
-            return None
-        try:
-            raw = base64.b64decode(h[6:].strip()).decode('utf-8')
-            user, pw = raw.split(':', 1)
-        except Exception:
-            self.auth_fail()
-            return None
-        if cfg.get('auth_mode') == 'system':
-            ok = verify_system_credentials(user, pw)
-        else:
-            ok_user = secrets.compare_digest(user.encode(), str(cfg.get('username', 'admin')).encode())
-            ok_pass = secrets.compare_digest(pw.encode(), str(cfg.get('password', 'fnoswifi')).encode())
-            ok = ok_user and ok_pass
-        if not ok:
-            self.auth_fail()
-            return None
-        return cfg
+        if h.startswith('Basic '):
+            try:
+                raw = base64.b64decode(h[6:].strip()).decode('utf-8')
+                user, pw = raw.split(':', 1)
+            except Exception:
+                return None
+            if verify_credentials(user, pw, cfg):
+                return cfg
+        return None
 
     def auth_fail(self):
-        body = b'Authentication required'
-        self.send_response(401)
-        self.send_header('WWW-Authenticate', 'Basic realm="fnOS WiFi Manager", charset="UTF-8"')
-        self.send_header('Content-Type', 'text/plain; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        try:
-            self.wfile.write(body)
-        except BrokenPipeError:
-            pass
+        self.send_json(401, {'error': '请先登录'})
 
     def do_GET(self):
         path = urlparse(self.path).path
@@ -527,7 +598,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
             return
-        if not self.check_auth():
+        if path == '/favicon.ico':
+            self.send_response(204)
+            self.end_headers()
             return
         if path in ('/', '/index.html'):
             try:
@@ -537,9 +610,18 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self.send_text(500, 'index.html missing')
             return
-        if path == '/favicon.ico':
-            self.send_response(204)
-            self.end_headers()
+        if path == '/api/session':
+            cfg = read_mgmt_conf()
+            user = self.session_cookie()
+            self.send_json(200, {
+                'authenticated': bool(user),
+                'username': user or '',
+                'default_username': cfg.get('username', 'admin') if cfg.get('auth_mode') == 'custom' else '',
+                'auth_mode': cfg.get('auth_mode', 'custom'),
+            })
+            return
+        if not self.check_auth():
+            self.auth_fail()
             return
         if path == '/api/auth':
             cfg = read_mgmt_conf()
@@ -561,8 +643,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if not self.check_auth():
-            return
         try:
             length = int(self.headers.get('Content-Length', '0'))
         except ValueError:
@@ -574,6 +654,23 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
         except Exception:
             self.send_json(400, {'error': 'JSON 格式错误'})
+            return
+        if path == '/api/login':
+            username = str(body.get('username', '')).strip()
+            password = str(body.get('password', ''))
+            cfg = read_mgmt_conf()
+            if not username or not password or not verify_credentials(username, password, cfg):
+                time.sleep(0.4)
+                self.send_json(401, {'error': '账号或密码错误'})
+                return
+            token = issue_session(username)
+            self.send_json(200, {'ok': True, 'username': username}, {'Set-Cookie': self.cookie_header(token)})
+            return
+        if path == '/api/logout':
+            self.send_json(200, {'ok': True}, {'Set-Cookie': self.cookie_header(None)})
+            return
+        if not self.check_auth():
+            self.auth_fail()
             return
         if path == '/api/auth':
             mode = body.get('mode')

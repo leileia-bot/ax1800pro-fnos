@@ -35,6 +35,8 @@ reboot
 - `uname -r` 应为 `6.18.71`。
 - `ip -br addr` 应看到 `br-lan1=192.168.1.1/24`，`wan` 由 NetworkManager 取得 DHCP；`nmcli device status` 应显示 `br-lan1` 连接 `ax1800-lan-bridge`、`lan1` 连接 `ax1800-lan1`，`eth0` 保持 unmanaged。
 - `systemctl is-active fnos-ax1800-network fnos-ax1800-wifi-ap fnos-ax1800-wifi-5g fnos-ax1800-wifi-2g fnos-wifi-manager` 应为 `active`。
+- `systemctl is-active fnos-ax1800-wifi-shortcut` 应为 `active (exited)`；fnOS 登录后桌面应出现 `WiFi 管理` 图标，点击在 fnOS 窗口内打开 `/wifi/` 登录页。
+- 本机验证：`curl -I http://127.0.0.1:5666/wifi/` 应返回 `200`；直接访问 `:8099` 也应显示登录页，默认账号 `admin` / `fnoswifi`。
 - 首次启动后 `fnos-ax1800-cal` 会自动重绑定 ath11k；`ip -br link` 应看到 `wlan0`、`wlan1` 为 `UP`，5G/2.4G hostapd 服务为 `active`。
 - `/dev/trim-trashbin` 为 FIFO 占位文件，`trim_trashbind.service` 应为 `active (running)`；主线内核未包含 fnOS 私有回收站内核设备，因此仅避免服务重启循环，不恢复内核回收站联动。
 - 在 fnOS 页面创建存储空间前，`/vol1` 不应在 `/etc/fstab` 中预挂载；创建成功后 `/vol1` 应为 fnOS 存储空间挂载点，且 `trim.mount` 中存在记录。
