@@ -59,7 +59,21 @@ jobs:
           nproc
           aarch64-linux-gnu-gcc --version | head -1
 
+      - name: Restore mainline kernel build cache
+        id: kernel-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            stage/Image
+            stage/ipq6000-re-ss-01.dtb
+            stage/modules
+            stage/firmware
+            stage/modules-load.txt
+            stage/kernel-config.txt
+          key: fnos-mainline-kernel-${{ env.KERNEL_VERSION }}-${{ hashFiles('scripts/prepare-mainline-kernel.sh', 'kernel*.config', 'patches/**', 'files/firmware/**') }}
+
       - name: Download mainline Linux
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz"
@@ -78,11 +92,13 @@ jobs:
           echo "mainline kernel: $(make -s -C linux kernelversion)"
 
       - name: Prepare mainline kernel for AX1800 Pro (fnOS)
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           bash scripts/prepare-mainline-kernel.sh "$PWD/linux"
 
       - name: Build mainline kernel, modules and DTB
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           MAKE_ARGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-"
@@ -124,6 +140,19 @@ jobs:
           done
           echo "=== modules-load ==="
           cat stage/modules-load.txt || true
+
+      - name: Save mainline kernel build cache
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            stage/Image
+            stage/ipq6000-re-ss-01.dtb
+            stage/modules
+            stage/firmware
+            stage/modules-load.txt
+            stage/kernel-config.txt
+          key: fnos-mainline-kernel-${{ env.KERNEL_VERSION }}-${{ hashFiles('scripts/prepare-mainline-kernel.sh', 'kernel*.config', 'patches/**', 'files/firmware/**') }}
 
       - name: Build FIT kernel
         run: |
@@ -290,12 +319,13 @@ jobs:
           sudo cp -a --remove-destination stage/firmware/. "$MNT/usr/lib/firmware/"
           for f in regulatory.db regulatory.db.p7s; do
             if [ ! -f "$MNT/usr/lib/firmware/$f" ] && [ -f "$MNT/usr/lib/firmware/$f-debian" ]; then
+              sudo rm -f "$MNT/usr/lib/firmware/$f"
               sudo cp -a "$MNT/usr/lib/firmware/$f-debian" "$MNT/usr/lib/firmware/$f"
             fi
           done
           test -f "$MNT/usr/lib/firmware/regulatory.db" || { echo "ERROR: regulatory.db missing"; exit 1; }
           test -f "$MNT/usr/lib/firmware/regulatory.db.p7s" || { echo "ERROR: regulatory.db.p7s missing"; exit 1; }
-          sudo cp stage/modules-load.txt "$MNT/etc/modules-load.d/99-ax1800-drivers.conf"
+          sudo cp --remove-destination stage/modules-load.txt "$MNT/etc/modules-load.d/99-ax1800-drivers.conf"
           sudo chown root:root "$MNT/etc/modules-load.d/99-ax1800-drivers.conf"
 
           # ath11k firmware: populate both nested and flat paths.
@@ -313,7 +343,7 @@ jobs:
 
           # Board overlay (from NanoPi R3S LTS rootfs + AX1800 Pro hardware scripts).
           sudo rm -f "$MNT/usr/trim/bin/mdadm"
-          sudo cp -a --no-preserve=ownership files/rootfs/. "$MNT/"
+          sudo cp -a --remove-destination --no-preserve=ownership files/rootfs/. "$MNT/"
           sudo cp scripts/install-to-emmc.sh "$MNT/root/install-to-emmc.sh"
           sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/etc/modules-load.d" \
             "$MNT/etc/NetworkManager" "$MNT/etc/network" "$MNT/etc/hostapd" "$MNT/etc/default" \
