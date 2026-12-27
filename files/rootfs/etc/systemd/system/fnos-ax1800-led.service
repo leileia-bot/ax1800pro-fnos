@@ -1,0 +1,11 @@
+[Unit]
+Description=Set AX1800 Pro status LED
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-ax1800-led
+
+[Install]
+WantedBy=multi-user.target

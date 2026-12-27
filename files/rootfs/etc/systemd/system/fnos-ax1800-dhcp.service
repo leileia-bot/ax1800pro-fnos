@@ -1,0 +1,14 @@
+[Unit]
+Description=fnOS AX1800 Pro LAN DHCP (dnsmasq)
+After=fnos-ax1800-network.service
+Wants=fnos-ax1800-network.service
+Before=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/dnsmasq --conf-file=/etc/fnos-dhcp.conf --no-daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

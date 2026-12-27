@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>fnOS WiFi 管理</title>
+<style>
+:root{
+  --bg:#f2f6fb; --card:#ffffff; --text:#0f172a; --muted:#64748b; --line:#e2e8f0;
+  --accent:#2563eb; --accent2:#0ea5e9; --ok:#16a34a; --warn:#d97706; --err:#dc2626;
+  --shadow:0 12px 34px rgba(15,23,42,.08);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--text);background:
+    radial-gradient(900px 420px at 10% -8%,#dbeafe 0,rgba(219,234,254,0) 60%),
+    radial-gradient(800px 420px at 100% 0%,#cffafe 0,rgba(207,250,254,0) 55%),
+    var(--bg);
+  min-height:100vh;line-height:1.5;-webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1080px;margin:0 auto;padding:18px 14px 34px}
+.hero{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 2px 16px}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.logo{width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(37,99,235,.28);flex:none}
+.logo svg{width:26px;height:26px;fill:#fff}
+h1{font-size:20px;margin:0;letter-spacing:.2px}
+.brand p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.hero-right{display:flex;gap:8px;align-items:center}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.card{background:var(--card);border:1px solid rgba(226,232,240,.9);border-radius:20px;padding:16px;box-shadow:var(--shadow);min-width:0;display:flex;flex-direction:column}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.band-title{font-size:19px;font-weight:750}
+.sub{font-size:12px;color:var(--muted);margin-top:2px}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:650;white-space:nowrap;background:#f1f5f9;color:#475569}
+.badge.ok{background:#dcfce7;color:#15803d}
+.badge.off{background:#fee2e2;color:#b91c1c}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.85}
+.runtime{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 4px}
+.stat{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:9px 11px;min-width:0}
+.stat label{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+.stat strong{display:block;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.section-title{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;margin:14px 0 6px;color:#334155}
+.count{display:inline-flex;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#e0f2fe;color:#0369a1;font-size:11px;align-items:center;justify-content:center}
+.stations{display:flex;flex-direction:column;gap:7px;min-height:34px}
+.sta{border:1px solid var(--line);background:#fbfdff;border-radius:12px;padding:8px 10px;font-size:12px}
+.sta-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.mac{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:650;font-size:12px}
+.sig{color:#15803d;font-weight:650;white-space:nowrap}
+.rates{display:flex;flex-wrap:wrap;gap:4px 10px;color:#475569;margin-top:3px;font-size:11.5px}
+.conn{color:var(--muted);font-size:11px;margin-top:2px}
+.empty{color:#94a3b8;font-size:12px;padding:7px 2px}
+.form{margin-top:auto;padding-top:14px;border-top:1px dashed var(--line)}
+.panel{margin-top:14px;background:var(--card);border:1px solid rgba(226,232,240,.9);border-radius:20px;padding:16px;box-shadow:var(--shadow)}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.device-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.device-col{background:#f8fafc;border:1px solid var(--line);border-radius:14px;padding:11px;min-width:0}
+.col-head{display:flex;align-items:center;gap:7px;margin-bottom:7px;font-weight:700;font-size:13px;color:#334155}
+.hint{color:var(--muted);font-size:12px;margin:7px 0 0}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px}
+.switch-label{font-size:13px;font-weight:650}
+.switch{position:relative;display:inline-block;width:44px;height:26px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#cbd5e1;border-radius:999px;transition:.2s;cursor:pointer}
+.slider::before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.switch input:checked + .slider{background:var(--accent)}
+.switch input:checked + .slider::before{transform:translateX(18px)}
+.field{margin-bottom:10px;min-width:0}
+.field label{display:block;font-size:12px;font-weight:650;color:#475569;margin-bottom:4px}
+input[type=text],input[type=password],select{
+  width:100%;font-size:16px;padding:10px 11px;border:1px solid #cbd5e1;border-radius:11px;
+  background:#fff;color:var(--text);outline:none;appearance:none;
+}
+select{background-image:linear-gradient(45deg,transparent 50%,#64748b 50%),linear-gradient(135deg,#64748b 50%,transparent 50%);background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:32px}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.13)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.actions{display:flex;gap:8px;margin-top:12px}
+button{font:inherit;cursor:pointer;border-radius:11px;padding:10px 13px;font-size:13.5px;font-weight:650;transition:.15s;border:1px solid transparent}
+button:disabled{opacity:.55;cursor:not-allowed}
+.primary{background:linear-gradient(135deg,var(--accent),#1d4ed8);color:#fff;flex:1;box-shadow:0 5px 14px rgba(37,99,235,.22)}
+.primary:active{transform:translateY(1px)}
+.ghost{background:#fff;border-color:#cbd5e1;color:#334155}
+.ghost:hover{background:#f8fafc}
+.banner{margin:0 0 12px;padding:11px 13px;border-radius:13px;font-size:13px;font-weight:600;border:1px solid transparent;overflow-wrap:anywhere}
+.banner.info{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+.banner.ok{background:#f0fdf4;border-color:#bbf7d0;color:#15803d}
+.banner.warn{background:#fffbeb;border-color:#fde68a;color:#b45309}
+.banner.err{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+.hidden{display:none!important}
+.logbox{margin-top:14px;background:#0f172a;color:#cbd5e1;border-radius:15px;padding:11px 13px;font-size:12px;box-shadow:var(--shadow)}
+.logbox summary{cursor:pointer;font-weight:650;color:#e2e8f0}
+.logbox pre{margin:9px 0 0;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.55;max-height:260px;overflow:auto}
+.foot{text-align:center;color:#94a3b8;font-size:11.5px;margin:16px 0 0}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,18px);opacity:0;pointer-events:none;background:#0f172a;color:#fff;padding:10px 15px;border-radius:12px;font-size:13px;font-weight:650;transition:.25s;z-index:50;max-width:90vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.ok{background:#15803d}.toast.err{background:#b91c1c}
+@media (max-width:760px){
+  .wrap{padding:14px 11px 28px}
+  .grid,.device-cols{grid-template-columns:1fr}
+  .card{padding:14px;border-radius:18px}
+  .hero{margin-bottom:12px}
+  h1{font-size:18px}
+  .logo{width:42px;height:42px;border-radius:12px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 20.5a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Zm-4.4-5.1a6.2 6.2 0 0 1 8.8 0l1.5-1.7a8.5 8.5 0 0 0-11.8 0l1.5 1.7Zm-3.1-3.6a10.6 10.6 0 0 1 15 0l1.5-1.7a12.9 12.9 0 0 0-18 0l1.5 1.7Z"/></svg>
+      </div>
+      <div>
+        <h1>WiFi 管理</h1>
+        <p>AX1800 Pro · fnOS</p>
+      </div>
+    </div>
+    <div class="hero-right"><button type="button" class="ghost" id="refreshBtn">刷新状态</button></div>
+  </header>
+
+  <div class="banner info">默认登录账号：<strong>admin</strong> · 默认登录密码：<strong>fnoswifi</strong>　|　默认 WiFi 密码：<strong>12345678</strong>（5G：CN / 信道 36 / 80MHz / WiFi 6；2.4G：CN / 信道 1 / 20MHz）</div>
+  <div id="jobBanner" class="banner hidden"></div>
+
+  <div class="grid">
+    <section class="card" aria-label="5GHz WiFi">
+      <div class="card-head">
+        <div><div class="band-title">5GHz</div><div class="sub" id="dev5">wlan0</div></div>
+        <span class="badge" id="chip5">读取中</span>
+      </div>
+      <div class="runtime">
+        <div class="stat"><label>运行信道 / 频宽</label><strong id="rt5-chan">—</strong></div>
+        <div class="stat"><label>当前模式</label><strong id="rt5-mode">—</strong></div>
+      </div>
+      <form id="form5" class="form" autocomplete="off">
+        <div class="switch-row"><span class="switch-label">启用 5GHz WiFi</span><label class="switch"><input type="checkbox" id="f5-enabled"><span class="slider"></span></label></div>
+        <div class="field"><label for="f5-ssid">SSID</label><input type="text" id="f5-ssid" maxlength="32" placeholder="WiFi 名称"></div>
+        <div class="field"><label for="f5-pass">WiFi 密码</label><input type="password" id="f5-pass" maxlength="63" placeholder="留空则保持不变" autocomplete="new-password"></div>
+        <div class="two">
+          <div class="field"><label for="f5-channel">信道</label><select id="f5-channel"><option value="36">36</option><option value="40">40</option><option value="44">44</option><option value="48">48</option></select></div>
+          <div class="field"><label for="f5-width">频宽</label><select id="f5-width"><option value="20">20MHz</option><option value="80">80MHz</option></select></div>
+        </div>
+        <div class="field"><label for="f5-mode">协议模式</label><select id="f5-mode"><option value="ac">802.11ac（WiFi 5）</option><option value="ax">802.11ax（WiFi 6）</option></select></div>
+        <div class="actions"><button type="button" class="primary" id="save5">保存并应用</button><button type="button" class="ghost" id="restart5">重启 5GHz</button></div>
+      </form>
+    </section>
+
+    <section class="card" aria-label="2.4GHz WiFi">
+      <div class="card-head">
+        <div><div class="band-title">2.4GHz</div><div class="sub" id="dev2">wlan1</div></div>
+        <span class="badge" id="chip2">读取中</span>
+      </div>
+      <div class="runtime">
+        <div class="stat"><label>运行信道 / 频宽</label><strong id="rt2-chan">—</strong></div>
+        <div class="stat"><label>当前模式</label><strong id="rt2-mode">—</strong></div>
+      </div>
+      <form id="form2" class="form" autocomplete="off">
+        <div class="switch-row"><span class="switch-label">启用 2.4GHz WiFi</span><label class="switch"><input type="checkbox" id="f2-enabled"><span class="slider"></span></label></div>
+        <div class="field"><label for="f2-ssid">SSID</label><input type="text" id="f2-ssid" maxlength="32" placeholder="WiFi 名称"></div>
+        <div class="field"><label for="f2-pass">WiFi 密码</label><input type="password" id="f2-pass" maxlength="63" placeholder="留空则保持不变" autocomplete="new-password"></div>
+        <div class="two">
+          <div class="field"><label for="f2-channel">信道</label><select id="f2-channel"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option></select></div>
+          <div class="field"><label for="f2-width">频宽</label><select id="f2-width" disabled><option value="20">20MHz</option></select></div>
+        </div>
+        <div class="field"><label for="f2-mode">协议模式</label><select id="f2-mode" disabled><option value="n">802.11n（20MHz）</option></select></div>
+        <div class="actions"><button type="button" class="primary" id="save2">保存并应用</button><button type="button" class="ghost" id="restart2">重启 2.4GHz</button></div>
+      </form>
+    </section>
+  </div>
+
+  <section class="panel" aria-label="已连接设备">
+    <div class="panel-head">
+      <div><div class="band-title">已连接设备</div><div class="sub">各频段实时关联终端与协商速率</div></div>
+    </div>
+    <div class="device-cols">
+      <div class="device-col">
+        <div class="col-head"><span>5GHz</span><span class="count" id="count5">0</span></div>
+        <div id="sta5" class="stations"><div class="empty">读取中…</div></div>
+      </div>
+      <div class="device-col">
+        <div class="col-head"><span>2.4GHz</span><span class="count" id="count2">0</span></div>
+        <div id="sta2" class="stations"><div class="empty">读取中…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="访问账号">
+    <div class="panel-head">
+      <div><div class="band-title">访问账号</div><div class="sub">管理页登录方式：自定义账号密码，或跟随 fnOS 系统账号密码</div></div>
+    </div>
+    <p class="hint">默认登录账号：<strong>admin</strong>，默认登录密码：<strong>fnoswifi</strong>（首次登录请使用默认账号密码；修改后以当前配置为准）</p>
+    <form id="authForm" autocomplete="off" style="margin-top:12px">
+      <div class="field">
+        <label for="auth-mode">认证方式</label>
+        <select id="auth-mode">
+          <option value="custom">自定义账号密码</option>
+          <option value="system">跟随系统账号密码</option>
+        </select>
+      </div>
+      <div id="auth-custom-block">
+        <div class="field"><label for="auth-user">用户名</label><input type="text" id="auth-user" maxlength="32" placeholder="登录用户名"></div>
+        <div class="two">
+          <div class="field"><label for="auth-pass">新密码</label><input type="password" id="auth-pass" maxlength="63" placeholder="留空则保持不变" autocomplete="new-password"></div>
+          <div class="field"><label for="auth-pass2">确认新密码</label><input type="password" id="auth-pass2" maxlength="63" placeholder="再次输入新密码" autocomplete="new-password"></div>
+        </div>
+      </div>
+      <p id="auth-system-hint" class="hint hidden">切换后请使用 fnOS / Linux 系统账号和密码登录（例如 root、admin 或你的飞牛用户账号），不再校验自定义密码。</p>
+      <div class="actions"><button type="button" class="primary" id="saveAuth">保存账号设置</button></div>
+    </form>
+  </section>
+
+  <details class="logbox">
+    <summary>应用日志</summary>
+    <pre id="logBox">加载中…</pre>
+  </details>
+  <p class="foot">192.168.1.1:8099 · 配置目录 /etc/hostapd · 保存后对应频段会重启，当前连接短暂断开</p>
+</div>
+<div id="toast" class="toast" role="status"></div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    status: null, busy: false, dirty: { '5g': false, '2g': false },
+    pollTimer: null, pollStarted: 0, pollThreshold: Infinity
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function api(path, opts) {
+    opts = opts || {};
+    opts.credentials = 'same-origin';
+    opts.cache = 'no-store';
+    if (opts.body && typeof opts.body !== 'string') {
+      opts.body = JSON.stringify(opts.body);
+      opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+    }
+    const res = await fetch(path, opts);
+    const ct = res.headers.get('content-type') || '';
+    let data;
+    if (ct.indexOf('application/json') >= 0) data = await res.json();
+    else data = await res.text();
+    if (!res.ok) {
+      const err = new Error((data && data.error) || ('请求失败 HTTP ' + res.status));
+      err.http = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  let toastTimer = null;
+  function toast(msg, type) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.className = 'toast show ' + (type || '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = 'toast ' + (type || ''); }, 3200);
+  }
+
+  function showBanner(msg, type) {
+    const el = $('jobBanner');
+    if (!msg) { el.className = 'banner hidden'; el.textContent = ''; return; }
+    el.className = 'banner ' + (type || 'info');
+    el.textContent = msg;
+  }
+
+  function setButtons(disabled) {
+    document.querySelectorAll('button').forEach(b => { b.disabled = disabled; });
+  }
+
+  function renderStations(el, list) {
+    if (!list || !list.length) {
+      el.innerHTML = '<div class="empty">暂无设备连接</div>';
+      return;
+    }
+    el.innerHTML = list.map(s => {
+      const sig = s.signal != null ? (s.signal + ' dBm') : '';
+      const tx = s.tx_bitrate || '—';
+      const rx = s.rx_bitrate || '—';
+      return '<div class="sta">' +
+        '<div class="sta-top"><span class="mac">' + esc(s.mac) + '</span><span class="sig">' + esc(sig) + '</span></div>' +
+        '<div class="rates"><span>TX ' + esc(tx) + '</span><span>RX ' + esc(rx) + '</span></div>' +
+        (s.connected_time ? '<div class="conn">已连接 ' + esc(s.connected_time) + '</div>' : '') +
+        '</div>';
+    }).join('');
+  }
+
+  function renderStatus() {
+    const s = state.status;
+    if (!s) return;
+    [['5g', '5'], ['2g', '2']].forEach(([band, n]) => {
+      const d = s[band];
+      const chip = $('chip' + n);
+      chip.textContent = d.active ? '运行中' : '已停用';
+      chip.className = 'badge ' + (d.active ? 'ok' : 'off');
+      const rt = d.runtime || {};
+      const rw = rt.width || d.width;
+      const rc = rt.channel || d.channel;
+      $('rt' + n + '-chan').textContent = rc + ' 信道 · ' + rw + 'MHz';
+      const m = rt.mode || d.mode;
+      if (band === '5g') {
+        $('rt5-mode').textContent = m === 'ax' ? '802.11ax（WiFi 6）' : (m === 'ac' ? '802.11ac（WiFi 5）' : '—');
+        $('dev5').textContent = 'wlan0 · ' + rw + 'MHz';
+      } else {
+        $('rt2-mode').textContent = m === 'n' ? '802.11n' : '—';
+        $('dev2').textContent = 'wlan1 · ' + rw + 'MHz';
+      }
+      $('count' + n).textContent = String((d.stations || []).length);
+      renderStations($('sta' + n), d.stations);
+      if (!state.dirty[band]) {
+        $('f' + n + '-enabled').checked = !!d.active;
+        $('f' + n + '-ssid').value = d.ssid || '';
+        $('f' + n + '-channel').value = String(d.channel);
+        $('f' + n + '-width').value = String(d.width);
+        if (band === '5g') $('f5-mode').value = d.mode || 'ac';
+      }
+    });
+  }
+
+  async function refreshStatus() {
+    try {
+      state.status = await api('/api/status');
+      renderStatus();
+    } catch (e) { /* 设备重启 WiFi 时可能短暂无响应 */ }
+  }
+
+  async function loadLog() {
+    try {
+      const r = await api('/api/log');
+      $('logBox').textContent = (r && r.log) ? r.log : '暂无日志';
+    } catch (e) {}
+  }
+
+  function startPolling(threshold) {
+    clearTimeout(state.pollTimer);
+    state.pollThreshold = threshold;
+    state.pollStarted = Date.now();
+    pollJob();
+  }
+
+  async function pollJob() {
+    clearTimeout(state.pollTimer);
+    if (Date.now() - state.pollStarted > 60000) {
+      state.busy = false; setButtons(false);
+      showBanner('等待超时，请刷新状态查看结果', 'err');
+      refreshStatus();
+      return;
+    }
+    try {
+      const job = await api('/api/job');
+      if (job && job.state === 'running') {
+        showBanner(job.message || '正在应用配置…', 'info');
+        state.pollTimer = setTimeout(pollJob, 1500);
+        return;
+      }
+      if (job && job.ts >= state.pollThreshold && ['done', 'rolled_back', 'error'].indexOf(job.state) >= 0) {
+        state.busy = false;
+        setButtons(false);
+        state.pollThreshold = Infinity;
+        if (job.state === 'done') {
+          showBanner('✅ ' + (job.message || '配置已生效'), 'ok');
+          toast('配置已生效', 'ok');
+        } else {
+          showBanner('⚠️ ' + (job.message || '操作失败'), 'err');
+          toast(job.message || '操作失败', 'err');
+        }
+        await refreshStatus();
+        loadLog();
+        return;
+      }
+      state.busy = false;
+      setButtons(false);
+      await refreshStatus();
+      loadLog();
+    } catch (e) {
+      showBanner('WiFi 正在重启，等待设备重新连接…', 'warn');
+      state.pollTimer = setTimeout(pollJob, 1800);
+    }
+  }
+
+  async function saveBand(band) {
+    if (state.busy) return;
+    const n = band === '5g' ? '5' : '2';
+    const body = {
+      band: band,
+      enabled: $('f' + n + '-enabled').checked,
+      ssid: $('f' + n + '-ssid').value,
+      password: $('f' + n + '-pass').value,
+      channel: Number($('f' + n + '-channel').value),
+      width: Number($('f' + n + '-width').value)
+    };
+    if (band === '5g') body.mode = $('f5-mode').value;
+    if (!body.ssid.trim()) { toast('SSID 不能为空', 'err'); return; }
+    if (body.password && body.password.length < 8) { toast('WiFi 密码至少 8 位', 'err'); return; }
+    state.busy = true;
+    setButtons(true);
+    showBanner('正在提交配置…', 'info');
+    try {
+      await api('/api/apply', { method: 'POST', body: body });
+      state.dirty[band] = false;
+      $('f' + n + '-pass').value = '';
+      showBanner('配置已提交，对应频段即将重启；当前设备可能断线几秒…', 'info');
+      startPolling(Date.now() / 1000 - 2);
+    } catch (e) {
+      if (e.http) {
+        state.busy = false;
+        setButtons(false);
+        showBanner(e.message, 'err');
+        toast(e.message, 'err');
+      } else {
+        state.dirty[band] = false;
+        showBanner('WiFi 可能已开始重启，等待设备重新连接…', 'warn');
+        startPolling(Date.now() / 1000 - 2);
+      }
+    }
+  }
+
+  async function restartBand(band) {
+    if (state.busy) return;
+    state.busy = true;
+    setButtons(true);
+    showBanner('正在重启 ' + (band === '5g' ? '5GHz' : '2.4GHz') + '…', 'info');
+    try {
+      await api('/api/restart', { method: 'POST', body: { band: band } });
+      startPolling(Date.now() / 1000 - 2);
+    } catch (e) {
+      if (e.http) {
+        state.busy = false;
+        setButtons(false);
+        showBanner(e.message, 'err');
+        toast(e.message, 'err');
+      } else {
+        showBanner('等待设备重新连接…', 'warn');
+        startPolling(Date.now() / 1000 - 2);
+      }
+    }
+  }
+
+  function renderAuth(a) {
+    if (!a) return;
+    state.authMode = a.mode === 'system' ? 'system' : 'custom';
+    $('auth-mode').value = state.authMode;
+    $('auth-user').value = a.username || '';
+    toggleAuthFields();
+  }
+
+  function toggleAuthFields() {
+    const custom = $('auth-mode').value === 'custom';
+    $('auth-custom-block').classList.toggle('hidden', !custom);
+    $('auth-system-hint').classList.toggle('hidden', custom);
+  }
+
+  async function loadAuth() {
+    try { renderAuth(await api('/api/auth')); } catch (e) {}
+  }
+
+  async function saveAuth() {
+    if (state.busy) return;
+    const mode = $('auth-mode').value;
+    const body = { mode: mode };
+    if (mode === 'custom') {
+      const user = $('auth-user').value.trim();
+      const p1 = $('auth-pass').value;
+      const p2 = $('auth-pass2').value;
+      if (!user) { toast('请输入用户名', 'err'); return; }
+      if (p1 !== p2) { toast('两次输入的密码不一致', 'err'); return; }
+      if (p1 && p1.length < 8) { toast('密码至少 8 位', 'err'); return; }
+      if (!p1 && state.authMode !== 'custom') { toast('切换到自定义账号需要设置密码', 'err'); return; }
+      body.username = user;
+      if (p1) body.new_password = p1;
+    }
+    setButtons(true);
+    showBanner('正在保存账号设置…', 'info');
+    try {
+      const r = await api('/api/auth', { method: 'POST', body: body });
+      showBanner((r && r.message) || '账号设置已保存，请重新登录', 'ok');
+      toast('账号设置已保存，即将刷新页面重新登录', 'ok');
+      setTimeout(() => location.reload(), 1800);
+    } catch (e) {
+      setButtons(false);
+      showBanner(e.message || '保存失败', 'err');
+      toast(e.message || '保存失败', 'err');
+    }
+  }
+
+  function bind() {
+    ['5', '2'].forEach(n => {
+      const band = n === '5' ? '5g' : '2g';
+      ['enabled', 'ssid', 'pass', 'channel', 'width'].forEach(field => {
+        const el = $('f' + n + '-' + field);
+        if (el) el.addEventListener('input', () => { state.dirty[band] = true; });
+        if (el) el.addEventListener('change', () => { state.dirty[band] = true; });
+      });
+    });
+    $('f5-mode').addEventListener('change', () => { state.dirty['5g'] = true; });
+    $('save5').addEventListener('click', () => saveBand('5g'));
+    $('save2').addEventListener('click', () => saveBand('2g'));
+    $('restart5').addEventListener('click', () => restartBand('5g'));
+    $('restart2').addEventListener('click', () => restartBand('2g'));
+    $('auth-mode').addEventListener('change', toggleAuthFields);
+    $('saveAuth').addEventListener('click', saveAuth);
+    $('refreshBtn').addEventListener('click', async () => {
+      $('refreshBtn').disabled = true;
+      await refreshStatus();
+      await loadLog();
+      $('refreshBtn').disabled = false;
+      toast('状态已刷新', 'ok');
+    });
+  }
+
+  async function init() {
+    bind();
+    await refreshStatus();
+    loadAuth();
+    loadLog();
+    try {
+      const job = await api('/api/job');
+      if (job && job.state === 'running') {
+        state.busy = true;
+        setButtons(true);
+        showBanner(job.message || '正在应用配置…', 'info');
+        startPolling(0);
+        return;
+      }
+    } catch (e) {}
+    setInterval(() => { if (!state.busy) refreshStatus(); }, 5000);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

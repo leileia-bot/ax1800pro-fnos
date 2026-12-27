@@ -1,0 +1,12 @@
+[Unit]
+Description=Assemble md arrays, activate LVM and mount fnOS storage volumes
+After=local-fs.target postgresql.service
+Wants=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-volumes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,39 @@
+#!/bin/bash
+# fnOS storage mounts pass custom trimacl option; strip it and forward to real mount.
+filter_opts() {
+  local opts="$1" out="" o
+  IFS=',' read -ra arr <<< "$opts"
+  for o in "${arr[@]}"; do
+    [ "$o" = "trimacl" ] && continue
+    [ -n "$out" ] && out="$out,"
+    out="$out$o"
+  done
+  printf '%s' "$out"
+}
+out=()
+i=1
+n=$#
+while [ "$i" -le "$n" ]; do
+  a="${!i}"
+  case "$a" in
+    -o)
+      i=$((i + 1))
+      if [ "$i" -le "$n" ]; then
+        b="${!i}"
+        f=$(filter_opts "$b")
+        [ -n "$f" ] && out+=("-o" "$f")
+      fi
+      ;;
+    -o*)
+      b="${a#-o}"
+      f=$(filter_opts "$b")
+      [ -n "$f" ] && out+=("-o" "$f")
+      ;;
+    *)
+      out+=("$a")
+      ;;
+  esac
+  i=$((i + 1))
+done
+printf '%s args: %s\n' "$(date '+%F %T')" "$*" >> /tmp/trim-mount.log 2>/dev/null || true
+exec /usr/bin/mount "${out[@]}"

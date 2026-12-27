@@ -1,0 +1,14 @@
+#!/bin/sh
+# AX1800 Pro：br-lan1（192.168.1.0/24）经物理 WAN 口出去时做 IPv4 源地址转换
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+
+command -v nft >/dev/null 2>&1 || { echo "fnos-ax1800-nat: nft not found" >&2; exit 1; }
+[ -e /sys/class/net/wan ] || { echo "fnos-ax1800-nat: wan interface missing" >&2; exit 1; }
+
+nft delete table ip fnos_ax1800_nat 2>/dev/null || true
+nft add table ip fnos_ax1800_nat || exit 1
+nft 'add chain ip fnos_ax1800_nat postrouting { type nat hook postrouting priority srcnat; }' || exit 1
+nft add rule ip fnos_ax1800_nat postrouting oifname "wan" ip saddr 192.168.1.0/24 masquerade || exit 1

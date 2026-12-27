@@ -1,0 +1,37 @@
+# 刷机 / 安装说明
+
+## 前提
+
+设备已刷入配套 U-Boot，并处于过渡固件（槽 B）。通过过渡固件「固件安装器 → fnOS」写入 fnOS 专用 GPT：
+
+- p27 过渡 1 GiB
+- p28 下载区 3 GiB
+- p29 fnOS rootfs 固定 10 GiB
+- p30 fnOS 存储 `/vol1` 剩余空间
+
+## 方式一：过渡固件网页安装器（推荐）
+
+1. 进入过渡固件 Bootdeck / 固件安装器。
+2. fnOS 条目选择最新 Release `fnos-ax1800pro-*`，由安装器下载并刷入 p16 + p29 + p30。
+3. 重启后等待首次启动自动扩容（p29 9 GiB → 10 GiB）。
+
+## 方式二：SSH 手动安装
+
+在过渡固件中把 Release 的 `fnos-kernel.itb`、`fnos-rootfs-ax1800pro.ext4.xz`、`install-to-emmc.sh` 放到 `/mnt/p28`，然后：
+
+```sh
+sh /mnt/p28/install-to-emmc.sh /mnt/p28/fnos-kernel.itb /mnt/p28/fnos-rootfs-ax1800pro.ext4.xz
+reboot
+```
+
+说明：
+
+- 脚本只写 p16 内核 + p29 rootfs，并格式化 p30，不自动重启。
+- 本版不内置 SSH 透传；系统启动后直接用 LAN/管理地址 SSH（root / root）即可，后续透传由用户自行通过 SSH 安装。
+
+## 验证要点（只做适配，不做服务修复）
+
+- `uname -r` 应为 `6.18.71`。
+- `ip -br addr` 应看到 `br-lan1=192.168.1.1/24`，`wan` 由 NetworkManager 取得 DHCP。
+- `systemctl is-active fnos-ax1800-network fnos-ax1800-wifi-ap fnos-ax1800-wifi-5g fnos-ax1800-wifi-2g fnos-wifi-manager` 应为 `active`。
+- fnOS 原生服务/插件未被禁用；`mediasrv`、`trim_trashbind`、`docker`、ZFS 等已知报错仍会存在，属于本版“不做修复”的范围。

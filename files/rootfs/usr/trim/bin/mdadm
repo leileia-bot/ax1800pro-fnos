@@ -1,0 +1,9 @@
+#!/bin/bash
+# fnOS calls mdadm --bitmap=lockless; strip that option and forward to the real mdadm.
+args=()
+for a in "$@"; do
+  [ "$a" = "--bitmap=lockless" ] && continue
+  args+=("$a")
+done
+printf '%s args: %s\n' "$(date '+%F %T')" "$*" >> /tmp/trim-mdadm.log 2>/dev/null || true
+exec /usr/sbin/mdadm "${args[@]}"

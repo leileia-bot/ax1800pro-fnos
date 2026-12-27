@@ -1,0 +1,12 @@
+[Unit]
+Description=AX1800 Pro fnOS wired LAN bridge and WAN setup
+After=systemd-modules-load.service local-fs.target
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-ax1800-network
+
+[Install]
+WantedBy=multi-user.target

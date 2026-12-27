@@ -1,0 +1,42 @@
+#!/bin/bash
+# 按频段识别 IPQ6018 的两个 phy 并创建 wlan0(5GHz AP) / wlan1(2.4GHz AP)，供 hostapd 使用。
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+LOG=/var/log/fnos-wifi-init.log
+mkdir -p /var/log
+exec >>"$LOG" 2>&1
+echo "[$(date '+%F %T')] ===== fnos-ax1800-wifi-ap start ====="
+for _ in $(seq 1 80); do
+  [ -d /sys/class/ieee80211/phy0 ] && [ "$(ls -d /sys/class/ieee80211/phy* 2>/dev/null | wc -l)" -ge 2 ] && break
+  sleep 0.25
+done
+phy5=""; phy24=""
+for p in /sys/class/ieee80211/phy*; do
+  [ -e "$p" ] || continue
+  phy=$(basename "$p")
+  info=$(iw phy "$phy" info 2>/dev/null || true)
+  if echo "$info" | grep -q '5180 MHz'; then phy5="$phy"; fi
+  if echo "$info" | grep -q '2412 MHz'; then phy24="$phy"; fi
+done
+if [ -z "$phy5" ] || [ -z "$phy24" ]; then
+  # fallback: ath11k 枚举顺序通常 phy0=5G phy1=2.4G
+  [ -z "$phy5" ] && [ -d /sys/class/ieee80211/phy0 ] && phy5=phy0
+  [ -z "$phy24" ] && [ -d /sys/class/ieee80211/phy1 ] && phy24=phy1
+fi
+echo "selected phy5=$phy5 phy24=$phy24"
+for spec in "wlan0:$phy5" "wlan1:$phy24"; do
+  iface=${spec%%:*}; phy=${spec##*:}
+  [ -n "$phy" ] || continue
+  ip link set "$iface" down 2>/dev/null || true
+  iw dev "$iface" del 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    [ -e "/sys/class/net/$iface" ] || break
+    sleep 0.1
+  done
+  for _ in $(seq 1 25); do
+    iw phy "$phy" interface add "$iface" type __ap 2>/dev/null && break
+    sleep 0.2
+  done
+  ip link set "$iface" up 2>/dev/null || true
+  echo "$iface -> $phy: $(readlink -f /sys/class/net/$iface/phy80211 2>/dev/null || echo missing)"
+done

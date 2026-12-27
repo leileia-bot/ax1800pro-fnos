@@ -1,0 +1,13 @@
+[Unit]
+Description=Extract AX1800 Pro ART WiFi calibration data
+ConditionPathExists=/dev/mmcblk0p15
+Before=fnos-ax1800-wifi-ap.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-ax1800-cal
+
+[Install]
+WantedBy=sysinit.target

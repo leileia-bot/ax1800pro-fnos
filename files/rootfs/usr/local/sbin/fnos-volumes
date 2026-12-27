@@ -1,0 +1,41 @@
+#!/bin/sh
+# Boot-time storage adapter: assemble md arrays, activate LVM and mount fnOS volumes to /volN.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+log() { echo "fnos-volumes: $*"; }
+modprobe raid1 2>/dev/null || true
+modprobe raid10 2>/dev/null || true
+modprobe dm-mod 2>/dev/null || true
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do mkdir -p "/vol$n"; done
+mdadm --assemble --scan --run || log "mdadm assemble rc=$?"
+i=0
+while [ "$i" -lt 20 ]; do grep -q '^md[0-9]' /proc/mdstat && break; sleep 0.5; i=$((i + 1)); done
+for vg in $(vgs --noheadings -o vg_name 2>/dev/null); do vgchange -ay "$vg" || log "vgchange -ay $vg failed"; done
+mount_vol() {
+  mp="$1"; dev="$2"
+  [ -n "$dev" ] || return 0
+  [ -b "$dev" ] || { log "missing device $dev for $mp"; return 0; }
+  if mountpoint -q "$mp"; then log "$mp already mounted"; return 0; fi
+  mkdir -p "$mp"
+  if mount -t ext4 -o trimacl,prjquota "$dev" "$mp"; then log "mounted $dev on $mp"
+  elif mount -t ext4 -o trimacl "$dev" "$mp"; then log "mounted $dev on $mp (without prjquota)"
+  else log "mount $dev on $mp failed"; fi
+}
+if command -v pg_isready >/dev/null 2>&1; then
+  i=0
+  while [ "$i" -lt 30 ]; do pg_isready -q && break; sleep 0.5; i=$((i + 1)); done
+fi
+map=$(su -s /bin/sh postgres -c "cd /tmp && psql -X -A -t -P pager=off -d trim -c 'SELECT id, uuid FROM mount ORDER BY id;'" 2>/dev/null || true)
+if [ -n "$map" ]; then
+  echo "$map" | while IFS='|' read -r id uuid; do
+    [ -n "$id" ] && [ -n "$uuid" ] || continue
+    mount_vol "/vol$id" "/dev/mapper/$uuid"
+  done
+else
+  log "cannot query trim.mount; fallback to sequential scan"
+  n=1
+  for lv in $(lvs --noheadings -o vg_name,lv_name 2>/dev/null | awk '$1 ~ /^trim_/ {print $1 "-" $2}'); do
+    mount_vol "/vol$n" "/dev/mapper/$lv"
+    n=$((n + 1))
+  done
+fi

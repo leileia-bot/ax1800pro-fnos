@@ -1,0 +1,12 @@
+[Unit]
+Description=Create fnOS AX1800 Pro WiFi AP interfaces
+After=fnos-ax1800-cal.service fnos-ax1800-network.service systemd-modules-load.service
+Before=fnos-ax1800-wifi-5g.service fnos-ax1800-wifi-2g.service fnos-wifi-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-ax1800-wifi-ap
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Expand AX1800 Pro fnOS rootfs to p29
+After=local-fs.target
+ConditionPathExists=/dev/mmcblk0p29
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fnos-ax1800-growroot
+
+[Install]
+WantedBy=multi-user.target

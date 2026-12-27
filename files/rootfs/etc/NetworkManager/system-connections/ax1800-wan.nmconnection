@@ -1,0 +1,14 @@
+[connection]
+id=ax1800-wan
+type=ethernet
+interface-name=wan
+autoconnect=true
+autoconnect-priority=100
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
