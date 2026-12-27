@@ -236,7 +236,7 @@ jobs:
           cd ../..
           install -D -m755 deps-rootfs/hostapd/usr/sbin/hostapd deps-rootfs/rootfs/usr/sbin/hostapd
           install -D -m755 deps-rootfs/hostapd/usr/sbin/hostapd_cli deps-rootfs/rootfs/usr/sbin/hostapd_cli
-          install -D -m755 deps-rootfs/iw/usr/sbin/iw deps-rootfs/rootfs/usr/sbin/iw
+          install -D -m755 deps-rootfs/iw/sbin/iw deps-rootfs/rootfs/usr/sbin/iw
           install -D -m755 deps-rootfs/dnsmasq/usr/sbin/dnsmasq deps-rootfs/rootfs/usr/sbin/dnsmasq
           file deps-rootfs/rootfs/usr/sbin/{hostapd,hostapd_cli,iw,dnsmasq}
 
@@ -286,6 +286,7 @@ jobs:
 
           # Kernel modules, firmware and modules-load.
           sudo cp -a --remove-destination stage/modules/. "$MNT/usr/lib/modules/${KERNEL_VERSION}/"
+          sudo rm -f "$MNT/usr/lib/modules/${KERNEL_VERSION}/build" "$MNT/usr/lib/modules/${KERNEL_VERSION}/source"
           sudo cp -a --remove-destination stage/firmware/. "$MNT/usr/lib/firmware/"
           for f in regulatory.db regulatory.db.p7s; do
             if [ ! -f "$MNT/usr/lib/firmware/$f" ] && [ -f "$MNT/usr/lib/firmware/$f-debian" ]; then
@@ -294,7 +295,7 @@ jobs:
           done
           test -f "$MNT/usr/lib/firmware/regulatory.db" || { echo "ERROR: regulatory.db missing"; exit 1; }
           test -f "$MNT/usr/lib/firmware/regulatory.db.p7s" || { echo "ERROR: regulatory.db.p7s missing"; exit 1; }
-          cp stage/modules-load.txt "$MNT/etc/modules-load.d/99-ax1800-drivers.conf"
+          sudo cp stage/modules-load.txt "$MNT/etc/modules-load.d/99-ax1800-drivers.conf"
           sudo chown root:root "$MNT/etc/modules-load.d/99-ax1800-drivers.conf"
 
           # ath11k firmware: populate both nested and flat paths.
