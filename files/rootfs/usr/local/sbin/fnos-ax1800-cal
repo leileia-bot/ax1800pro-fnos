@@ -36,4 +36,20 @@ else
 fi
 rm -f "$TMP"
 
-ls -l "$OUT" "$OUT_FLAT" 2>&1 || true
+# 首次启动时 systemd-udev 可能先探测 ath11k，此时 cal 文件还没生成，
+# 驱动会加载 CAL/board 失败且不会自动重试。校准文件就位后重新绑定平台设备，
+# 让 ath11k 立即重新加载固件并创建 wlan0/wlan1。
+if [ -d /sys/bus/platform/drivers/ath11k ] && [ -e /sys/bus/platform/drivers/ath11k/c000000.wifi ]; then
+  if [ ! -e /sys/class/net/wlan0 ] || [ ! -e /sys/class/net/wlan1 ]; then
+    echo "ath11k reload: rebind c000000.wifi"
+    echo c000000.wifi > /sys/bus/platform/drivers/ath11k/unbind 2>/dev/null || true
+    sleep 1
+    echo c000000.wifi > /sys/bus/platform/drivers/ath11k/bind 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      [ -e /sys/class/net/wlan0 ] && [ -e /sys/class/net/wlan1 ] && break
+      sleep 0.25
+    done
+  fi
+fi
+
+ls -l "$OUT" "$OUT_FLAT" /sys/class/net/wlan0 /sys/class/net/wlan1 2>&1 || true

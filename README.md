@@ -2,13 +2,16 @@
 
 京东云 AX1800 Pro（IPQ6000 / RE-SS-01）fnOS ARM64 适配仓库。
 
-本版按用户要求收敛为 **“只做硬件/启动适配，不做任何服务修复”**：
+本版以 **硬件/启动适配** 为主，并修复已确认的 WiFi 首次启动校准竞态、规避 `trim_trashbind` 重启循环：
 
 - 用户态基座：官方 **友善 NanoPi R3S LTS** fnOS `1.2.1011` 镜像（`fnos_Mainland-PE_arm_1.2.1011_nanopi-r3s-lts_3132.img.gz`，1.95 GB，MD5 `39a6a69391d959d2f68d8db218f3d86f`）里的 btrfs rootfs。
 - 内核：kernel.org 主线 Linux `6.18.71` + AX1800 Pro IPQ6018 板级补丁/DTS；完整 fnOS 功能配置，不裁剪内核。
 - **不集成反向 SSH 透传 / ntfy / Pinggy**；后续需要时自行通过 SSH 安装。
 - **不屏蔽、不禁用任何 fnOS 插件或服务**；保留 fnOS 原生服务链路。
-- **不修复运行时服务报错**：`mediasrv`、`trim_trashbind`、`docker.service`、`docker.socket`、ZFS 等报错原样保留，留待后续逐项处理。
+- **已处理项**：
+  - `fnos-ax1800-cal` 在写入 ART 校准文件后检查 `wlan0/wlan1`，若 ath11k 在首次启动时抢先加载失败则自动 unbind/bind 重新加载固件。
+  - 主线内核不含 fnOS 私有 `/dev/trim-trashbin` 内核设备，使用 tmpfiles 创建 FIFO 占位 `/dev/trim-trashbin`，使 `trim_trashbind` 稳定驻留、不再每 5 秒重启（fnOS 私有回收站内核联动仍不可用）。
+- **仍保留的原生报错**：`mediasrv`、`docker.service`、`docker.socket`、ZFS 等报错原样保留，留待后续逐项处理。
 - 只保留旧适配中让硬件可启动、可访问网络、可管理存储所必需的板级脚本（网卡桥接/WiFi AP/DHCP/NAT/ART 校准/rootfs 扩容/存储卷挂载包装）。
 
 ## 构建产物

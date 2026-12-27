@@ -349,14 +349,14 @@ jobs:
             "$MNT/etc/NetworkManager" "$MNT/etc/network" "$MNT/etc/hostapd" "$MNT/etc/default" \
             "$MNT/etc/device_info" "$MNT/usr/local/sbin" "$MNT/usr/local/share/fnos-wifi-manager" "$MNT/usr/trim/bin" \
             "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fnos-wifi-manager.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" \
-            "$MNT/root/install-to-emmc.sh" "$MNT/vol1"
+            "$MNT/usr/lib/tmpfiles.d" "$MNT/root/install-to-emmc.sh" "$MNT/vol1"
           sudo chmod 755 "$MNT/usr/local/sbin/fnos-ax1800-"* "$MNT/usr/local/sbin/fnos-wifi-"* \
             "$MNT/usr/local/sbin/switch-bootslot-fnos.py" \
             "$MNT/usr/local/sbin/mount" "$MNT/usr/local/sbin/fnos-volumes" "$MNT/usr/trim/bin/mdadm" "$MNT/root/install-to-emmc.sh"
           sudo chmod 600 "$MNT/etc/NetworkManager/system-connections/ax1800-wan.nmconnection"
           sudo chmod 644 "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" "$MNT/etc/fnos-wifi-manager.conf" \
             "$MNT/etc/hostapd/"*.conf "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" "$MNT/etc/default/zramswap" \
-            "$MNT/etc/device_info/"*
+            "$MNT/etc/device_info/"* "$MNT/usr/lib/tmpfiles.d/trim-trashbind.conf"
 
           # Enable hardware-board services only (all stock fnOS service symlinks preserved untouched).
           WANTS="$MNT/etc/systemd/system/multi-user.target.wants"
@@ -414,6 +414,8 @@ jobs:
           test -x "$MNT/usr/local/sbin/mount" || { echo "ERROR: mount wrapper missing"; exit 1; }
           test -x "$MNT/usr/local/sbin/fnos-volumes" || { echo "ERROR: fnos-volumes missing"; exit 1; }
           test -x "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: switch-bootslot-fnos.py missing"; exit 1; }
+          grep -q 'ath11k/unbind' "$MNT/usr/local/sbin/fnos-ax1800-cal" || { echo "ERROR: WiFi cal rebind hook missing"; exit 1; }
+          grep -q '^p /dev/trim-trashbin' "$MNT/usr/lib/tmpfiles.d/trim-trashbind.conf" || { echo "ERROR: trashbind FIFO tmpfiles rule missing"; exit 1; }
           grep -q '/dev/mmcblk0p2' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: bootslot script missing main BOOTCONFIG"; exit 1; }
           grep -q '/dev/mmcblk0p3' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: bootslot script missing backup BOOTCONFIG"; exit 1; }
           test -L "$WANTS/fnos-volumes.service" || { echo "ERROR: fnos-volumes not enabled"; exit 1; }
@@ -469,11 +471,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          NOTES="fnOS ARM64 ${FNOS_VERSION} 适配京东云 AX1800 Pro（IPQ6000 / RE-SS-01，eMMC）—— **基于官方 NanoPi R3S LTS 镜像的纯适配版（不做服务修复）**
+          NOTES="fnOS ARM64 ${FNOS_VERSION} 适配京东云 AX1800 Pro（IPQ6000 / RE-SS-01，eMMC）—— **基于官方 NanoPi R3S LTS 镜像的硬件适配版**
           - 用户态基座：官方友善 NanoPi R3S LTS 镜像 ${FNOS_IMG_FILENAME}（${FNOS_VERSION}，1.95 GB，MD5 ${FNOS_IMG_MD5}）中的 btrfs rootfs，转为 9GiB ext4，首次启动由 growroot 扩到 p29 10GiB
           - 内核：kernel.org 主线 Linux ${KERNEL_VERSION} + 134 qualcommax + 24 generic + 7 backport 补丁；完整 fnOS 功能内核配置，不裁剪；FIT load/entry 0x40200000，FIT < 64MiB
           - 硬件适配：AX1800 Pro DTS/网口映射、ath11k 固件、ART 校准、LAN 桥接 br-lan1 + WAN DHCP、DHCP/NAT、5G CN 信道 36 / 80MHz / WiFi 6、2.4G CN 信道 1 / 20MHz，默认 WiFi 密码 12345678；WiFi 管理页 http://192.168.1.1:8099（默认登录账号 admin / 密码 fnoswifi）
-          - 明确约束：**不集成反向 SSH 透传/ntfy**；**不屏蔽/不禁用任何 fnOS 插件或服务**；**不修复 mediasrv、trim_trashbind、docker.service、docker.socket、ZFS 等服务报错**，保留原始报错供后续处理
+          - 已处理：首次启动 ART 校准竞态（`fnos-ax1800-cal` 完成后自动重绑定 ath11k 重新加载固件）；主线内核缺少 fnOS 私有 `/dev/trim-trashbin` 设备，使用 tmpfiles FIFO 占位避免 `trim_trashbind` 重启循环（内核回收站联动仍不可用）
+          - 明确约束：**不集成反向 SSH 透传/ntfy**；**不屏蔽/不禁用任何 fnOS 插件或服务**；`mediasrv`、`docker.service`、`docker.socket`、ZFS 等其余报错保留供后续处理
           - 分区：fnOS 专用 GPT（p27 过渡 1GiB / p28 3GiB / p29 固定 10GiB rootfs / p30 剩余空间 fnOS 存储 /vol1），与过渡固件安装器配套
           - 安装：过渡固件「固件安装器 → fnOS」直接使用本 Release；或 SSH 使用 install-to-emmc.sh 刷 p16 内核 + p29 rootfs，并格式化 p30；root 密码 root"
           gh release create "$RELEASE_TAG" \
