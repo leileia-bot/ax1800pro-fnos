@@ -45,10 +45,10 @@ Release 资产（过渡固件安装器按此名称拉取）：
 - WAN：物理 `wan` 口，NetworkManager DHCP
 - LAN：物理 `lan1/lan2/lan3` 桥接到 `br-lan1`（192.168.1.1/24），`br-lan1` 与 `lan1/lan2/lan3` 由 NetworkManager 托管（`ax1800-lan-bridge` / `ax1800-lan*` 连接），dnsmasq DHCP + IPv4 NAT；`eth0` 是 DSA CPU conduit，保持 unmanaged
 - WiFi AP 初始配置：
-  - 5G：`wlan0`，CN，信道 36，80 MHz，默认 802.11ax（WiFi 6）
+  - 5G：`wlan0`，CN，信道 36，80 MHz，默认 802.11ac（WiFi 5）
   - 2.4G：`wlan1`，CN，信道 1，20 MHz
   - SSID：`AX1800Pro-fnOS`，默认密码 `12345678`
-- **WiFi 兼容性建议**：fnOS 下建议在 WiFi 管理页**关闭 2.4G**，5G 协议模式改为 **802.11ac（WiFi 5）**；**WiFi 6（802.11ax）兼容性不佳**，不建议启用。
+- **WiFi 兼容性建议**：默认 5G 已使用 **802.11ac（WiFi 5）**；fnOS 下建议在 WiFi 管理页**关闭 2.4G**。**WiFi 6（802.11ax）兼容性不佳**，不建议启用。
 - WiFi 管理页：`http://192.168.1.1:8099`，默认登录账号 `admin`，默认登录密码 `fnoswifi`
 - SSH：root / `root`，端口 22
 - fnOS 管理页：`http://192.168.1.1`（首次启动后按 fnOS 初始化流程操作）

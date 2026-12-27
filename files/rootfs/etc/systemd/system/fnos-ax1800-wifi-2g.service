@@ -7,7 +7,7 @@ Before=network_service.service
 [Service]
 Type=forking
 PIDFile=/run/hostapd-wlan1.pid
-ExecStartPre=/bin/sh -c 'for i in $(seq 1 120); do [ -e /sys/class/net/wlan1 ] && nmcli -t -g GENERAL.STATE device show br-lan1 2>/dev/null | grep -qx "100 (connected)" && exit 0; sleep 0.25; done; exit 1'
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 120); do [ -e /sys/class/net/wlan1 ] && ip -4 addr show dev br-lan1 2>/dev/null | grep -q "192.168.1.1/24" && exit 0; sleep 0.25; done; exit 1'
 ExecStart=/usr/sbin/hostapd -B -P /run/hostapd-wlan1.pid /etc/hostapd/fnos-wlan1-2g.conf
 Restart=on-failure
 RestartSec=3
