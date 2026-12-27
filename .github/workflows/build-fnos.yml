@@ -111,14 +111,14 @@ jobs:
           ls -lh stage/Image stage/ipq6000-re-ss-01.dtb
           echo "=== modules ==="
           for wm in cfg80211 mac80211 ath11k ath11k_ahb; do
-            find stage/modules -name "$wm.ko" -print -quit | grep -q . || { echo "ERROR: 主线内核 WiFi 模块缺失: $wm.ko"; exit 1; }
+            find stage/modules \( -name "$wm.ko" -o -name "$wm.ko.zst" \) -print -quit | grep -q . || { echo "ERROR: 主线内核 WiFi 模块缺失: $wm.ko"; exit 1; }
           done
-          find stage/modules -name '*.ko' | wc -l
+          find stage/modules \( -name '*.ko' -o -name '*.ko.zst' \) | wc -l
           test -s stage/modules/modules.builtin
           test -s stage/firmware/ath11k/IPQ6018/hw1.0/board-2.bin
           : > stage/modules-load.txt
           for m in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas exfat vfat ntfs3 qcom_q6v5_wcss_sec ath11k_ahb ath11k qrtr-smd; do
-            if [ -n "$(find stage/modules -name "$m.ko" -print -quit)" ]; then
+            if [ -n "$(find stage/modules \( -name "$m.ko" -o -name "$m.ko.zst" \) -print -quit)" ]; then
               echo "$m" >> stage/modules-load.txt
             fi
           done
