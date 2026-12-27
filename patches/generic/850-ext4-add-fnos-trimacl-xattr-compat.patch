@@ -1,0 +1,124 @@
+From: fnOS AX1800 Pro maintainers <noreply@example.invalid>
+Subject: [PATCH] ext4: add fnOS trimacl xattr compatibility
+
+fnOS application center stores private ACL markers in the system.trim_acl
+and system.trim_flags extended attributes, and mounts ext4 volumes with the
+trimacl mount option.  A mainline ext4 kernel rejects these attributes with
+EOPNOTSUPP (errno 95), which makes appcenter fail at data-share setup with
+"trimacl_get_file returned nil".
+
+Accept the trimacl mount option and route only system.trim_acl/flags through
+the existing system.* ext4 xattr namespace.  The attributes can be read,
+written and removed normally; it does not implement fnOS rich ACL permission
+evaluation, which is enough for appcenter's ACL marker storage.
+
+--- a/fs/ext4/ext4.h
++++ b/fs/ext4/ext4.h
+@@ -1276,6 +1276,7 @@
+ 						    * scanning in mballoc
+ 						    */
+ #define EXT4_MOUNT2_ABORT		0x00000100 /* Abort filesystem */
++#define EXT4_MOUNT2_TRIMACL		0x00000200 /* fnOS trimacl xattr support */
+ 
+ #define clear_opt(sb, opt)		EXT4_SB(sb)->s_mount_opt &= \
+ 						~EXT4_MOUNT_##opt
+--- a/fs/ext4/super.c
++++ b/fs/ext4/super.c
+@@ -1660,7 +1660,7 @@
+ 	Opt_bsd_df, Opt_minix_df, Opt_grpid, Opt_nogrpid,
+ 	Opt_resgid, Opt_resuid, Opt_sb,
+ 	Opt_nouid32, Opt_debug, Opt_removed,
+-	Opt_user_xattr, Opt_acl,
++	Opt_user_xattr, Opt_acl, Opt_trimacl,
+ 	Opt_auto_da_alloc, Opt_noauto_da_alloc, Opt_noload,
+ 	Opt_commit, Opt_min_batch_time, Opt_max_batch_time, Opt_journal_dev,
+ 	Opt_journal_path, Opt_journal_checksum, Opt_journal_async_commit,
+@@ -1743,6 +1743,7 @@
+ 	fsparam_flag	("orlov",		Opt_removed),
+ 	fsparam_flag	("user_xattr",		Opt_user_xattr),
+ 	fsparam_flag	("acl",			Opt_acl),
++	fsparam_flag	("trimacl",		Opt_trimacl),
+ 	fsparam_flag	("norecovery",		Opt_noload),
+ 	fsparam_flag	("noload",		Opt_noload),
+ 	fsparam_flag	("bh",			Opt_removed),
+@@ -1915,6 +1916,8 @@
+ 	 MOPT_SET | MOPT_2 | MOPT_EXT4_ONLY},
+ #endif
+ 	{Opt_abort, EXT4_MOUNT2_ABORT, MOPT_SET | MOPT_2},
++	{Opt_trimacl, EXT4_MOUNT2_TRIMACL,
++	 MOPT_SET | MOPT_2 | MOPT_EXT4_ONLY},
+ 	{Opt_err, 0, 0}
+ };
+ 
+--- a/fs/ext4/xattr.c
++++ b/fs/ext4/xattr.c
+@@ -85,6 +85,53 @@
+ 				    size_t value_count);
+ static void ext4_xattr_rehash(struct ext4_xattr_header *);
+ 
++/*
++ * fnOS stores its private ACL and flags in system.trim_acl and
++ * system.trim_flags extended attributes.  Keep the on-disk encoding in the
++ * generic system.* namespace so e2fsprogs can display and preserve it, but
++ * only expose the two trim_* names through the VFS.
++ */
++static bool ext4_xattr_trimacl_list(struct dentry *dentry)
++{
++	return true;
++}
++
++static bool ext4_xattr_trimacl_name(const char *name)
++{
++	return !strcmp(name, "trim_acl") || !strcmp(name, "trim_flags");
++}
++
++static int
++ext4_xattr_trimacl_get(const struct xattr_handler *handler,
++		       struct dentry *unused, struct inode *inode,
++		       const char *name, void *buffer, size_t size)
++{
++	if (!ext4_xattr_trimacl_name(name))
++		return -EOPNOTSUPP;
++	return ext4_xattr_get(inode, EXT4_XATTR_INDEX_SYSTEM,
++			      name, buffer, size);
++}
++
++static int
++ext4_xattr_trimacl_set(const struct xattr_handler *handler,
++		       struct mnt_idmap *idmap,
++		       struct dentry *unused, struct inode *inode,
++		       const char *name, const void *value,
++		       size_t size, int flags)
++{
++	if (!ext4_xattr_trimacl_name(name))
++		return -EOPNOTSUPP;
++	return ext4_xattr_set(inode, EXT4_XATTR_INDEX_SYSTEM,
++			      name, value, size, flags);
++}
++
++static const struct xattr_handler ext4_xattr_trimacl_handler = {
++	.prefix = "system.",
++	.list	= ext4_xattr_trimacl_list,
++	.get	= ext4_xattr_trimacl_get,
++	.set	= ext4_xattr_trimacl_set,
++};
++
+ static const struct xattr_handler * const ext4_xattr_handler_map[] = {
+ 	[EXT4_XATTR_INDEX_USER]		     = &ext4_xattr_user_handler,
+ #ifdef CONFIG_EXT4_FS_POSIX_ACL
+@@ -92,6 +139,7 @@
+ 	[EXT4_XATTR_INDEX_POSIX_ACL_DEFAULT] = &nop_posix_acl_default,
+ #endif
+ 	[EXT4_XATTR_INDEX_TRUSTED]	     = &ext4_xattr_trusted_handler,
++	[EXT4_XATTR_INDEX_SYSTEM]	     = &ext4_xattr_trimacl_handler,
+ #ifdef CONFIG_EXT4_FS_SECURITY
+ 	[EXT4_XATTR_INDEX_SECURITY]	     = &ext4_xattr_security_handler,
+ #endif
+@@ -101,6 +149,7 @@
+ const struct xattr_handler * const ext4_xattr_handlers[] = {
+ 	&ext4_xattr_user_handler,
+ 	&ext4_xattr_trusted_handler,
++	&ext4_xattr_trimacl_handler,
+ #ifdef CONFIG_EXT4_FS_SECURITY
+ 	&ext4_xattr_security_handler,
+ #endif
