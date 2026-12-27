@@ -422,7 +422,7 @@ jobs:
           ! grep -q '^/boot ' "$MNT/etc/fstab" && ! grep -q ' /boot ' "$MNT/etc/fstab" || { echo "ERROR: stale R3S /boot fstab entry"; exit 1; }
           ! test -e "$MNT/etc/systemd/system/fnos-agent-tunnel.service" && ! test -e "$WANTS/fnos-agent-tunnel.service" || { echo "ERROR: tunnel must not be integrated"; exit 1; }
           grep -q '^country_code=CN$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q '^channel=36$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q '^ieee80211ax=1$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q 'vht_oper_chwidth=1' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" || { echo "ERROR: fnOS 5G 默认值不是 CN/ch36/80MHz/11ax"; exit 1; }
-          grep -q '^country_code=CN$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" && grep -q '^channel=1$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" && grep -q 'ht_capab=\\[SHORT-GI-20\\]' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" || { echo "ERROR: fnOS 2.4G 默认值不是 CN/ch1/20MHz"; exit 1; }
+          grep -q '^country_code=CN$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" && grep -q '^channel=1$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" && grep -qF 'ht_capab=[SHORT-GI-20]' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" || { echo "ERROR: fnOS 2.4G 默认值不是 CN/ch1/20MHz"; exit 1; }
           grep -q '^wpa_passphrase=12345678$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q '^wpa_passphrase=12345678$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" || { echo "ERROR: fnOS 默认 WiFi 密码未统一为 12345678"; exit 1; }
           grep -q '默认登录账号' "$MNT/usr/local/share/fnos-wifi-manager/index.html" && grep -q 'fnoswifi' "$MNT/usr/local/share/fnos-wifi-manager/index.html" || { echo "ERROR: fnOS WiFi 页面未标注默认账号密码"; exit 1; }
           for fwdir in "$NESTED" "$FLAT"; do
