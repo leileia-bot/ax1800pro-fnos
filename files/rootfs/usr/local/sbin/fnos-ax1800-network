@@ -1,6 +1,7 @@
 #!/bin/bash
 # 亚瑟 AX1800 Pro（主线 DTS 映射）：物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、物理 WAN=wan。
-# 只把三个物理 LAN 口桥接到 br-lan1；wan 保持独立，由 NetworkManager 作为 WAN 客户端获取 DHCP。
+# 启动前预建 br-lan1 与静态 IP 供 dnsmasq 绑定；lan1/lan2/lan3 与 br-lan1 随后由 NetworkManager 连接接管。
+# wan 保持独立，由 NetworkManager 作为 WAN 客户端获取 DHCP；wlan0/wlan1 由 hostapd 在 NetworkManager 激活桥后挂入。
 set -u
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 

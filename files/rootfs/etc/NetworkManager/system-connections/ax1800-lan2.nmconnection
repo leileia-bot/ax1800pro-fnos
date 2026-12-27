@@ -1,0 +1,12 @@
+[connection]
+id=ax1800-lan2
+uuid=dc018c1e-21af-4073-87db-a50754b0debf
+type=ethernet
+interface-name=lan2
+master=br-lan1
+slave-type=bridge
+autoconnect=true
+
+[ethernet]
+
+[bridge-port]

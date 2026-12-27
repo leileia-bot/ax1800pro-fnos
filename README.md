@@ -43,7 +43,7 @@ Release 资产（过渡固件安装器按此名称拉取）：
 ## 默认网络 / 登录
 
 - WAN：物理 `wan` 口，NetworkManager DHCP
-- LAN：物理 `lan1/lan2/lan3` 桥接到 `br-lan1`（192.168.1.1/24），dnsmasq DHCP + IPv4 NAT
+- LAN：物理 `lan1/lan2/lan3` 桥接到 `br-lan1`（192.168.1.1/24），`br-lan1` 与 `lan1/lan2/lan3` 由 NetworkManager 托管（`ax1800-lan-bridge` / `ax1800-lan*` 连接），dnsmasq DHCP + IPv4 NAT；`eth0` 是 DSA CPU conduit，保持 unmanaged
 - WiFi AP 默认启用：
   - 5G：`wlan0`，CN，信道 36，80 MHz，802.11ax（WiFi 6）
   - 2.4G：`wlan1`，CN，信道 1，20 MHz

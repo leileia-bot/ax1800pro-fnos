@@ -353,7 +353,7 @@ jobs:
           sudo chmod 755 "$MNT/usr/local/sbin/fnos-ax1800-"* "$MNT/usr/local/sbin/fnos-wifi-"* \
             "$MNT/usr/local/sbin/switch-bootslot-fnos.py" \
             "$MNT/usr/local/sbin/mount" "$MNT/usr/local/sbin/fnos-volumes" "$MNT/usr/trim/bin/mdadm" "$MNT/root/install-to-emmc.sh"
-          sudo chmod 600 "$MNT/etc/NetworkManager/system-connections/ax1800-wan.nmconnection"
+          sudo chmod 600 "$MNT/etc/NetworkManager/system-connections/"*.nmconnection
           sudo chmod 644 "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" "$MNT/etc/fnos-wifi-manager.conf" \
             "$MNT/etc/hostapd/"*.conf "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" "$MNT/etc/default/zramswap" \
             "$MNT/etc/device_info/"* "$MNT/usr/lib/tmpfiles.d/"*.conf "$MNT/usr/trim/etc/dockermgr.conf"
