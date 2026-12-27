@@ -367,13 +367,15 @@ jobs:
             "$MNT/etc/systemd/system/sysinit.target.wants"
           for u in fnos-ax1800-growroot.service fnos-ax1800-network.service fnos-ax1800-dhcp.service \
                    fnos-ax1800-led.service fnos-ax1800-ssh-keygen.service fnos-ax1800-wifi-ap.service \
-                   fnos-ax1800-wifi-5g.service fnos-ax1800-wifi-2g.service fnos-wifi-manager.service \
+                   fnos-ax1800-wifi-5g.service fnos-wifi-manager.service \
                    fnos-volumes.service ssh.service NetworkManager.service zramswap.service; do
             case "$u" in
               ssh.service|NetworkManager.service|zramswap.service) sudo ln -sfn "/usr/lib/systemd/system/$u" "$WANTS/$u" ;;
               *) sudo ln -sfn "/etc/systemd/system/$u" "$WANTS/$u" ;;
             esac
           done
+          # 2.4G 默认关闭：保留配置供 WiFi 管理页按需启用，但开机不启动 hostapd。
+          sudo rm -f "$WANTS/fnos-ax1800-wifi-2g.service"
           sudo ln -sfn /etc/systemd/system/fnos-ax1800-cal.service "$WANTS/fnos-ax1800-cal.service"
           sudo ln -sfn /etc/systemd/system/fnos-ax1800-cal.service "$MNT/etc/systemd/system/sysinit.target.wants/fnos-ax1800-cal.service"
           sudo ln -sfn /etc/systemd/system/fnos-ax1800-ssh-keygen.service "$MNT/etc/systemd/system/ssh.service.wants/fnos-ax1800-ssh-keygen.service"
@@ -429,6 +431,8 @@ jobs:
           test -L "$WANTS/fnos-volumes.service" || { echo "ERROR: fnos-volumes not enabled"; exit 1; }
           test -L "$WANTS/zramswap.service" || { echo "ERROR: zramswap not enabled"; exit 1; }
           test -L "$WANTS/fnos-wifi-manager.service" || { echo "ERROR: wifi manager not enabled"; exit 1; }
+          test -L "$WANTS/fnos-ax1800-wifi-5g.service" || { echo "ERROR: 5G WiFi service not enabled"; exit 1; }
+          ! test -e "$WANTS/fnos-ax1800-wifi-2g.service" || { echo "ERROR: 2.4G WiFi should be disabled by default"; exit 1; }
           test -L "$WANTS/trim_main.service" || { echo "ERROR: stock fnOS plugin/service symlink missing"; exit 1; }
           grep -q '^PERCENT=50$' "$MNT/etc/default/zramswap" && grep -q '^ALGO=zstd$' "$MNT/etc/default/zramswap" || { echo "ERROR: zram config wrong"; exit 1; }
           test "$(sudo find "$MNT/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 || { echo "ERROR: stale kernel modules left"; exit 1; }
@@ -483,8 +487,8 @@ jobs:
           set -e
           NOTES="fnOS ARM64 ${FNOS_VERSION} 适配京东云 AX1800 Pro（IPQ6000 / RE-SS-01，eMMC）—— **基于官方 NanoPi R3S LTS 镜像的硬件适配版**
           - 用户态基座：官方友善 NanoPi R3S LTS 镜像 ${FNOS_IMG_FILENAME}（${FNOS_VERSION}，1.95 GB，MD5 ${FNOS_IMG_MD5}）中的 btrfs rootfs，转为 9GiB ext4，首次启动由 growroot 扩到 p29 10GiB
-          - 内核：kernel.org 主线 Linux ${KERNEL_VERSION} + 134 qualcommax + 25 generic + 7 backport 补丁；完整 fnOS 功能内核配置，不裁剪；FIT load/entry 0x40200000，FIT < 64MiB
-          - 硬件适配：AX1800 Pro DTS/网口映射、ath11k 固件、ART 校准、LAN 桥接 br-lan1 + WAN DHCP、DHCP/NAT、5G CN 信道 36 / 80MHz（默认 WiFi 6，兼容性不佳，建议改为 WiFi 5 / 802.11ac 并关闭 2.4G）、2.4G CN 信道 1 / 20MHz，默认 WiFi 密码 12345678；WiFi 管理页 http://192.168.1.1:8099（默认登录账号 admin / 密码 fnoswifi）
+          - 内核：kernel.org 主线 Linux ${KERNEL_VERSION} + 134 qualcommax + 26 generic + 7 backport 补丁；完整 fnOS 功能内核配置，不裁剪；FIT load/entry 0x40200000，FIT < 64MiB
+          - 硬件适配：AX1800 Pro DTS/网口映射、ath11k 固件、ART 校准、LAN 桥接 br-lan1 + WAN DHCP、DHCP/NAT、5G CN 信道 36 / 80MHz / 802.11ac（WiFi 5，默认启用）、2.4G 默认关闭（配置保留，可在 WiFi 管理页按需启用），默认 WiFi 密码 12345678；WiFi 管理页 http://192.168.1.1:8099（默认登录账号 admin / 密码 fnoswifi）
           - 已处理：首次启动 ART 校准竞态（`fnos-ax1800-cal` 完成后自动重绑定 ath11k 重新加载固件）；主线内核缺少 fnOS 私有 `/dev/trim-trashbin` 设备，使用 tmpfiles FIFO 占位避免 `trim_trashbind` 重启循环（内核回收站联动仍不可用）
           - 已处理启动失败服务：exim4 缺失日志目录（tmpfiles 预建 `/var/log/exim4`）；nut-server 无 UPS 时允许空设备启动；docker 默认选择 `/vol1/docker` 数据卷；smartmontools 无 SMART 设备（exit 17）按正常结束处理；resize-rootfs 根分区非最后分区时干净退出
           - 明确约束：**不集成反向 SSH 透传/ntfy**；**不屏蔽/不禁用任何 fnOS 插件或服务**；`mediasrv`、ZFS 等非启动失败类原生日志保留，`systemctl --failed` 无失败单元

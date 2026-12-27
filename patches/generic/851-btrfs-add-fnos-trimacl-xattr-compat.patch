@@ -1,0 +1,105 @@
+From: fnOS AX1800 Pro maintainers <noreply@example.invalid>
+Subject: [PATCH] btrfs: add fnOS trimacl xattr compatibility
+
+fnOS storage management probes btrfs volumes with the trimacl mount option,
+and fnOS application center stores private ACL markers in the system.trim_acl
+and system.trim_flags extended attributes.  Mainline btrfs rejects the
+trimacl mount option with "Unknown parameter 'trimacl'" and does not expose
+the system.* xattr names, so btrfs volumes fail the fnOS ACL/data-share setup
+with "trimacl_get_file returned nil".
+
+Accept trimacl as a no-op mount option and expose only the two trim_* names
+through btrfs' existing generic xattr storage.  This mirrors the ext4
+compatibility patch and does not implement fnOS rich ACL permission
+evaluation, which is enough for fnOS' ACL marker storage and btrfs probes.
+
+--- a/fs/btrfs/super.c
++++ b/fs/btrfs/super.c
+@@ -93,6 +93,7 @@
+ 
+ enum {
+ 	Opt_acl,
++	Opt_trimacl,
+ 	Opt_clear_cache,
+ 	Opt_commit_interval,
+ 	Opt_compress,
+@@ -214,6 +215,7 @@
+ 
+ static const struct fs_parameter_spec btrfs_fs_parameters[] = {
+ 	fsparam_flag_no("acl", Opt_acl),
++	fsparam_flag("trimacl", Opt_trimacl),
+ 	fsparam_flag_no("autodefrag", Opt_defrag),
+ 	fsparam_flag_no("barrier", Opt_barrier),
+ 	fsparam_flag("clear_cache", Opt_clear_cache),
+@@ -443,6 +445,9 @@
+ 	case Opt_max_inline:
+ 		ctx->max_inline = memparse(param->string, NULL);
+ 		break;
++	case Opt_trimacl:
++		/* fnOS private ACL mount option; xattr handling is in xattr.c. */
++		break;
+ 	case Opt_acl:
+ 		if (result.negated) {
+ 			fc->sb_flags &= ~SB_POSIXACL;
+--- a/fs/btrfs/xattr.c
++++ b/fs/btrfs/xattr.c
+@@ -455,6 +455,39 @@
+ 	return ret;
+ }
+ 
++static bool btrfs_xattr_trimacl_name(const char *name)
++{
++	return !strcmp(name, "system.trim_acl") || !strcmp(name, "system.trim_flags");
++}
++
++static int btrfs_xattr_handler_get_trimacl(const struct xattr_handler *handler,
++					   struct dentry *unused,
++					   struct inode *inode,
++					   const char *name, void *buffer,
++					   size_t size)
++{
++	name = xattr_full_name(handler, name);
++	if (!btrfs_xattr_trimacl_name(name))
++		return -EOPNOTSUPP;
++	return btrfs_getxattr(inode, name, buffer, size);
++}
++
++static int btrfs_xattr_handler_set_trimacl(const struct xattr_handler *handler,
++					   struct mnt_idmap *idmap,
++					   struct dentry *unused,
++					   struct inode *inode,
++					   const char *name,
++					   const void *buffer,
++					   size_t size, int flags)
++{
++	name = xattr_full_name(handler, name);
++	if (!btrfs_xattr_trimacl_name(name))
++		return -EOPNOTSUPP;
++	if (btrfs_root_readonly(BTRFS_I(inode)->root))
++		return -EROFS;
++	return btrfs_setxattr_trans(inode, name, buffer, size, flags);
++}
++
+ static const struct xattr_handler btrfs_security_xattr_handler = {
+ 	.prefix = XATTR_SECURITY_PREFIX,
+ 	.get = btrfs_xattr_handler_get_security,
+@@ -479,11 +512,18 @@
+ 	.set = btrfs_xattr_handler_set_prop,
+ };
+ 
++static const struct xattr_handler btrfs_trimacl_xattr_handler = {
++	.prefix = "system.",
++	.get = btrfs_xattr_handler_get_trimacl,
++	.set = btrfs_xattr_handler_set_trimacl,
++};
++
+ const struct xattr_handler * const btrfs_xattr_handlers[] = {
+ 	&btrfs_security_xattr_handler,
+ 	&btrfs_trusted_xattr_handler,
+ 	&btrfs_user_xattr_handler,
+ 	&btrfs_btrfs_xattr_handler,
++	&btrfs_trimacl_xattr_handler,
+ 	NULL,
+ };
+ 
+

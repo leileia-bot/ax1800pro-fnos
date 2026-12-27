@@ -22,7 +22,7 @@ for p in "$REPO"/patches/generic/*.patch; do
   patch -p1 --forward --batch --no-backup-if-mismatch < "$p" >/dev/null
   generic_count=$((generic_count + 1))
 done
-[ "$generic_count" -eq 25 ] || { echo "ERROR: expected 25 generic patches, got $generic_count"; exit 1; }
+[ "$generic_count" -eq 26 ] || { echo "ERROR: expected 26 generic patches, got $generic_count"; exit 1; }
 
 echo "=== applying qualcommax patches ==="
 qc_count=0
