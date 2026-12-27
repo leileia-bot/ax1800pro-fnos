@@ -21,7 +21,7 @@
 
 ## 构建产物
 
-GitHub Actions 工作流：`.github/workflows/build-fnos.yml`
+GitHub Actions 工作流：`.github/workflows/build-fnos.yml`，支持 push `main`、手动触发，以及每月 1 日北京时间 08:00 的定时构建（cron `0 0 1 * *`）；每次构建后 `cleanup` 作业只保留最新一条 Release、Tag 与工作流运行记录。
 
 Release 资产（过渡固件安装器按此名称拉取）：
 

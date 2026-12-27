@@ -2,6 +2,9 @@ name: Build fnOS for AX1800 Pro (NanoPi R3S LTS rootfs)
 
 on:
   workflow_dispatch:
+  schedule:
+    # 每月 1 日 00:00 UTC = 北京时间每月 1 日 08:00
+    - cron: '0 0 1 * *'
   push:
     branches: [main]
     paths:
@@ -495,3 +498,21 @@ jobs:
             release/sha256sums.txt \
             --title "fnOS AX1800 Pro ${RELEASE_TAG} (NanoPi R3S LTS rootfs, ${KERNEL_VERSION})" \
             --notes "$NOTES"
+
+  cleanup:
+    name: Cleanup old releases, tags and runs
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Keep latest release, tag and workflow run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/cleanup-github.sh
+
