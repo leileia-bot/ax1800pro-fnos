@@ -2,7 +2,7 @@
 
 京东云 AX1800 Pro（IPQ6000 / RE-SS-01）fnOS ARM64 适配仓库。
 
-本版以 **硬件/启动适配** 为主，并修复已确认的 WiFi 首次启动校准竞态、规避 `trim_trashbind` 重启循环：
+本版以 **硬件/启动适配** 为主，并修复已确认的 WiFi 首次启动校准竞态、规避 `trim_trashbind` 重启循环，同时处理启动失败的 fnOS 原生服务：
 
 - 用户态基座：官方 **友善 NanoPi R3S LTS** fnOS `1.2.1011` 镜像（`fnos_Mainland-PE_arm_1.2.1011_nanopi-r3s-lts_3132.img.gz`，1.95 GB，MD5 `39a6a69391d959d2f68d8db218f3d86f`）里的 btrfs rootfs。
 - 内核：kernel.org 主线 Linux `6.18.71` + AX1800 Pro IPQ6018 板级补丁/DTS；完整 fnOS 功能配置，不裁剪内核。
@@ -11,7 +11,12 @@
 - **已处理项**：
   - `fnos-ax1800-cal` 在写入 ART 校准文件后检查 `wlan0/wlan1`，若 ath11k 在首次启动时抢先加载失败则自动 unbind/bind 重新加载固件。
   - 主线内核不含 fnOS 私有 `/dev/trim-trashbin` 内核设备，使用 tmpfiles 创建 FIFO 占位 `/dev/trim-trashbin`，使 `trim_trashbind` 稳定驻留、不再每 5 秒重启（fnOS 私有回收站内核联动仍不可用）。
-- **仍保留的原生报错**：`mediasrv`、`docker.service`、`docker.socket`、ZFS 等报错原样保留，留待后续逐项处理。
+  - `exim4.service`：tmpfiles 预建 `/var/log/exim4`（`Debian-exim:adm` 0750），避免日志目录缺失导致启动 panic。
+  - `nut-server.service`：drop-in 设置 `ALLOW_NO_DEVICE=true`，未配置 UPS 时正常启动。
+  - `docker.service` / `docker.socket`：`/usr/trim/etc/dockermgr.conf` 预设 `data-root=1`，首次启动自动生成 `/etc/docker/daemon.json` 并使用 `/vol1/docker` 数据目录；docker 服务依赖 `fnos-volumes.service` 先挂载 `/vol1`。
+  - `smartmontools.service`：当前 eMMC 与 USB 均不提供 SMART，smartd 会以退出码 17 退出；drop-in 将服务改为 `Type=simple` 并把退出码 17 视为正常成功（服务状态为 `inactive (dead)`/`Result=success`，不伪造常驻），无可用设备时不再标记为 failed；接入兼容硬盘后 smartd 可正常常驻。
+  - `resize-rootfs.service`：根分区 p29 后面存在 p30 存储分区时，脚本按“非最后分区”干净退出并自行 disable，不再留下 failed 状态（扩容由 `fnos-ax1800-growroot` 负责）。
+- **仍保留的原生日志**：`mediasrv`、ZFS 等非启动失败类原生日志/告警保持原样，不屏蔽、不禁用对应服务；当前 `systemctl --failed` 已无失败单元。
 - 只保留旧适配中让硬件可启动、可访问网络、可管理存储所必需的板级脚本（网卡桥接/WiFi AP/DHCP/NAT/ART 校准/rootfs 扩容/存储卷挂载包装）。
 
 ## 构建产物
