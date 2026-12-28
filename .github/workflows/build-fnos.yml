@@ -474,16 +474,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          NOTES="fnOS ARM64 ${FNOS_VERSION} 适配京东云 AX1800 Pro（IPQ6000 / RE-SS-01，eMMC）—— **基于官方 NanoPi R3S LTS 镜像的硬件适配版**
-          - 用户态基座：官方友善 NanoPi R3S LTS 镜像 ${FNOS_IMG_FILENAME}（${FNOS_VERSION}，1.95 GB，MD5 ${FNOS_IMG_MD5}）中的 btrfs rootfs，转为 9GiB ext4，首次启动由 growroot 扩到 p29 10GiB
-          - 内核：kernel.org 主线 Linux ${KERNEL_VERSION} + 134 qualcommax + 26 generic + 7 backport 补丁；完整 fnOS 功能内核配置，不裁剪；FIT load/entry 0x40200000，FIT < 64MiB
-          - 网络定位（轻 NAS）：**单 LAN 桥接客户端**，去掉 WAN 路由/NAT、DHCP 服务与 WiFi AP。`lan1/lan2/lan3/wan` 全部作为 LAN 交换口加入 `br-lan1`，`br-lan1` 通过 NetworkManager 从现有主路由/光猫 DHCP 获取地址（不占用 192.168.1.1，可作为普通二级设备接入局域网，任意网口可上联）
-          - WiFi 已禁用：DTS `&wifi` 置为 `disabled`，镜像不再包含自建 WiFi AP/管理页 8099/ART 校准/`fnos-ax1800-cal` 链接，也不再下载安装 hostapd/iw/dnsmasq 工具；管理地址以主路由 DHCP 分配的 IP 为准（fnOS 管理端口不变）
+          cat > /tmp/fnos-release-notes.md <<'EOF'
+          fnOS ARM64 __FNOS_VERSION__ 适配京东云 AX1800 Pro（IPQ6000 / RE-SS-01，eMMC）—— **基于官方 NanoPi R3S LTS 镜像的硬件适配版**
+
+          - 用户态基座：官方友善 NanoPi R3S LTS 镜像 __FNOS_IMG_FILENAME__（__FNOS_VERSION__，1.95 GB，MD5 __FNOS_IMG_MD5__）中的 btrfs rootfs，转为 9GiB ext4，首次启动由 growroot 扩到 p29 10GiB
+          - 内核：kernel.org 主线 Linux __KERNEL_VERSION__ + 134 qualcommax + 26 generic + 7 backport 补丁；完整 fnOS 功能内核配置，不裁剪；FIT load/entry 0x40200000，FIT < 64MiB
+          - 网络定位（轻 NAS）：**单 LAN 桥接客户端**，去掉 WAN 路由/NAT、DHCP 服务与 WiFi AP。`lan1/lan2/lan3/wan` 全部作为 LAN 交换口加入 `br-lan1`，`br-lan1` 通过 NetworkManager 从现有主路由/光猫 DHCP 获取地址（不占用 192.168.1.1，可作为普通二级设备接入局域网，任意网口可上联；下挂设备由主路由直接分配地址和上网）
+          - WiFi 已禁用：DTS `&wifi` 置为 `disabled`，镜像不再包含自建 WiFi AP/管理页 8099/ART 校准/`fnos-ax1800-cal` 链接，也不再下载安装 hostapd/iw/dnsmasq 工具；不自动加载无线模块；管理地址以主路由 DHCP 分配的 IP 为准（fnOS 管理端口不变）
           - 已处理：主线内核缺少 fnOS 私有 `/dev/trim-trashbin` 设备，使用 tmpfiles FIFO 占位避免 `trim_trashbind` 重启循环（内核回收站联动仍不可用）
           - 已处理启动失败服务：exim4 缺失日志目录（tmpfiles 预建 `/var/log/exim4`）；nut-server 无 UPS 时允许空设备启动；docker 默认选择 `/vol1/docker` 数据卷；smartmontools 无 SMART 设备（exit 17）按正常结束处理；resize-rootfs 根分区非最后分区时干净退出
           - 明确约束：**不集成反向 SSH 透传/ntfy**；**不屏蔽/不禁用任何 fnOS 插件或服务**；`mediasrv`、ZFS 等非启动失败类原生日志保留，`systemctl --failed` 无失败单元
           - 分区：fnOS 专用 GPT（p27 过渡 1GiB / p28 3GiB / p29 固定 10GiB rootfs / p30 剩余空间由 fnOS 首次启动创建存储空间挂载 /vol1），与过渡固件安装器配套
-          - 安装：过渡固件「固件安装器 → fnOS」直接使用本 Release；或 SSH 使用 install-to-emmc.sh 刷 p16 内核 + p29 rootfs，并清空 p30 文件系统签名；root 密码 root；**首次启动登录 fnOS 后在「系统设置 → 存储空间管理」中创建存储空间，由 fnOS 原生格式化 p30 并挂载到 /vol1（Docker 等 /vol1 挂载后才启动）**"
+          - 安装：过渡固件「固件安装器 → fnOS」直接使用本 Release；或 SSH 使用 install-to-emmc.sh 刷 p16 内核 + p29 rootfs，并清空 p30 文件系统签名；root 密码 root；**首次启动登录 fnOS 后在「系统设置 → 存储空间管理」中创建存储空间，由 fnOS 原生格式化 p30 并挂载到 /vol1（Docker 等 /vol1 挂载后才启动）**
+          EOF
+          sed -i \
+            -e "s/__FNOS_VERSION__/${FNOS_VERSION}/g" \
+            -e "s/__KERNEL_VERSION__/${KERNEL_VERSION}/g" \
+            -e "s/__FNOS_IMG_FILENAME__/${FNOS_IMG_FILENAME}/g" \
+            -e "s/__FNOS_IMG_MD5__/${FNOS_IMG_MD5}/g" \
+            /tmp/fnos-release-notes.md
+          test -s /tmp/fnos-release-notes.md
           gh release create "$RELEASE_TAG" \
             release/fnos-kernel.itb \
             release/fnos-rootfs-ax1800pro.ext4.xz \
@@ -491,7 +501,7 @@ jobs:
             release/build-versions.txt \
             release/sha256sums.txt \
             --title "fnOS AX1800 Pro ${RELEASE_TAG} (NanoPi R3S LTS rootfs, ${KERNEL_VERSION})" \
-            --notes "$NOTES"
+            --notes-file /tmp/fnos-release-notes.md
 
   cleanup:
     name: Cleanup old releases, tags and runs
