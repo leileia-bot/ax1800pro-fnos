@@ -1,5 +1,5 @@
 [Unit]
-Description=AX1800 Pro fnOS wired LAN bridge and WAN setup
+Description=AX1800 Pro fnOS single-LAN bridge setup
 After=systemd-modules-load.service local-fs.target
 Before=NetworkManager.service
 

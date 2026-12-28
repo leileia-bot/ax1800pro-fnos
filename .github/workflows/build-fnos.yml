@@ -73,7 +73,7 @@ jobs:
             stage/firmware
             stage/modules-load.txt
             stage/kernel-config.txt
-          key: fnos-mainline-kernel-${{ env.KERNEL_VERSION }}-${{ hashFiles('scripts/prepare-mainline-kernel.sh', 'kernel*.config', 'patches/**', 'files/firmware/**') }}
+          key: fnos-mainline-kernel-${{ env.KERNEL_VERSION }}-${{ hashFiles('scripts/prepare-mainline-kernel.sh', 'kernel*.config', 'patches/**', 'files/firmware/**', 'files/dts/**', 'files/kernel/**') }}
 
       - name: Download mainline Linux
         if: steps.kernel-cache.outputs.cache-hit != 'true'
@@ -136,7 +136,7 @@ jobs:
           test -s stage/modules/modules.builtin
           test -s stage/firmware/ath11k/IPQ6018/hw1.0/board-2.bin
           : > stage/modules-load.txt
-          for m in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas exfat vfat ntfs3 qcom_q6v5_wcss_sec ath11k_ahb ath11k qrtr-smd; do
+          for m in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas exfat vfat ntfs3; do
             if [ -n "$(find stage/modules \( -name "$m.ko" -o -name "$m.ko.zst" \) -print -quit)" ]; then
               echo "$m" >> stage/modules-load.txt
             fi
@@ -155,7 +155,7 @@ jobs:
             stage/firmware
             stage/modules-load.txt
             stage/kernel-config.txt
-          key: fnos-mainline-kernel-${{ env.KERNEL_VERSION }}-${{ hashFiles('scripts/prepare-mainline-kernel.sh', 'kernel*.config', 'patches/**', 'files/firmware/**') }}
+          key: fnos-mainline-kernel-${{ env.KERNEL_VERSION }}-${{ hashFiles('scripts/prepare-mainline-kernel.sh', 'kernel*.config', 'patches/**', 'files/firmware/**', 'files/dts/**', 'files/kernel/**') }}
 
       - name: Build FIT kernel
         run: |
@@ -251,27 +251,6 @@ jobs:
           path: fnos-cache/fnos.img.gz
           key: ${{ env.FNOS_CACHE_KEY }}
 
-      - name: Prepare fnOS runtime dependencies
-        run: |
-          set -euo pipefail
-          rm -rf deps-rootfs && mkdir -p deps-rootfs/deb
-          cd deps-rootfs/deb
-          curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
-            -o hostapd.deb 'https://deb.debian.org/debian/pool/main/w/wpa/hostapd_2.10-12+deb12u3_arm64.deb'
-          curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
-            -o iw.deb 'https://deb.debian.org/debian/pool/main/i/iw/iw_5.19-1_arm64.deb'
-          curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
-            -o dnsmasq.deb 'https://deb.debian.org/debian/pool/main/d/dnsmasq/dnsmasq-base_2.90-4~deb12u2_arm64.deb'
-          dpkg-deb -x hostapd.deb ../hostapd
-          dpkg-deb -x iw.deb ../iw
-          dpkg-deb -x dnsmasq.deb ../dnsmasq
-          cd ../..
-          install -D -m755 deps-rootfs/hostapd/usr/sbin/hostapd deps-rootfs/rootfs/usr/sbin/hostapd
-          install -D -m755 deps-rootfs/hostapd/usr/sbin/hostapd_cli deps-rootfs/rootfs/usr/sbin/hostapd_cli
-          install -D -m755 deps-rootfs/iw/sbin/iw deps-rootfs/rootfs/usr/sbin/iw
-          install -D -m755 deps-rootfs/dnsmasq/usr/sbin/dnsmasq deps-rootfs/rootfs/usr/sbin/dnsmasq
-          file deps-rootfs/rootfs/usr/sbin/{hostapd,hostapd_cli,iw,dnsmasq}
-
       - name: Extract and adapt fnOS rootfs from NanoPi R3S LTS image
         run: |
           set -euo pipefail
@@ -308,14 +287,6 @@ jobs:
           if [ ! -e "$MNT/lib" ]; then sudo ln -s usr/lib "$MNT/lib"; fi
           test -L "$MNT/lib" || test -d "$MNT/lib"
 
-          # Ensure WiFi/AP + DHCP tools exist (R3S LTS image may or may not ship them).
-          for bin in hostapd hostapd_cli iw dnsmasq; do
-            if [ ! -x "$MNT/usr/sbin/$bin" ]; then
-              sudo install -D -m755 "$PWD/deps-rootfs/rootfs/usr/sbin/$bin" "$MNT/usr/sbin/$bin"
-            fi
-          done
-          [ -x "$MNT/usr/sbin/iw" ] && [ -x "$MNT/usr/sbin/hostapd" ] && [ -x "$MNT/usr/sbin/dnsmasq" ] || { echo "ERROR: WiFi/DHCP tools missing"; exit 1; }
-
           # Kernel modules, firmware and modules-load.
           sudo cp -a --remove-destination stage/modules/. "$MNT/usr/lib/modules/${KERNEL_VERSION}/"
           sudo rm -f "$MNT/usr/lib/modules/${KERNEL_VERSION}/build" "$MNT/usr/lib/modules/${KERNEL_VERSION}/source"
@@ -349,35 +320,35 @@ jobs:
           sudo cp -a --remove-destination --no-preserve=ownership files/rootfs/. "$MNT/"
           sudo cp scripts/install-to-emmc.sh "$MNT/root/install-to-emmc.sh"
           sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/etc/modules-load.d" \
-            "$MNT/etc/NetworkManager" "$MNT/etc/network" "$MNT/etc/hostapd" "$MNT/etc/default" \
-            "$MNT/etc/device_info" "$MNT/usr/local/sbin" "$MNT/usr/local/share/fnos-wifi-manager" "$MNT/usr/trim/bin" \
-            "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fnos-wifi-manager.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" \
+            "$MNT/etc/NetworkManager" "$MNT/etc/network" "$MNT/etc/default" \
+            "$MNT/etc/device_info" "$MNT/usr/local/sbin" "$MNT/usr/trim/bin" \
+            "$MNT/etc/fstab" "$MNT/etc/resolv.conf" \
             "$MNT/usr/lib/tmpfiles.d" "$MNT/root/install-to-emmc.sh" "$MNT/usr/trim/etc/dockermgr.conf" "$MNT/vol1"
-          sudo chmod 755 "$MNT/usr/local/sbin/fnos-ax1800-"* "$MNT/usr/local/sbin/fnos-wifi-"* \
+          sudo chmod 755 "$MNT/usr/local/sbin/fnos-ax1800-"* \
             "$MNT/usr/local/sbin/switch-bootslot-fnos.py" \
             "$MNT/usr/local/sbin/mount" "$MNT/usr/local/sbin/fnos-volumes" "$MNT/usr/trim/bin/mdadm" "$MNT/root/install-to-emmc.sh"
           sudo chmod 600 "$MNT/etc/NetworkManager/system-connections/"*.nmconnection
-          sudo chmod 644 "$MNT/etc/fnos-dhcp.conf" "$MNT/etc/fstab" "$MNT/etc/resolv.conf" "$MNT/etc/fnos-wifi-manager.conf" \
-            "$MNT/etc/hostapd/"*.conf "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" "$MNT/etc/default/zramswap" \
+          sudo chmod 644 "$MNT/etc/fstab" "$MNT/etc/resolv.conf" \
+            "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" "$MNT/etc/default/zramswap" \
             "$MNT/etc/device_info/"* "$MNT/usr/lib/tmpfiles.d/"*.conf "$MNT/usr/trim/etc/dockermgr.conf"
 
           # Enable hardware-board services only (all stock fnOS service symlinks preserved untouched).
           WANTS="$MNT/etc/systemd/system/multi-user.target.wants"
           sudo mkdir -p "$WANTS" "$MNT/etc/systemd/system/ssh.service.wants" \
             "$MNT/etc/systemd/system/sysinit.target.wants"
-          for u in fnos-ax1800-growroot.service fnos-ax1800-network.service fnos-ax1800-dhcp.service \
-                   fnos-ax1800-led.service fnos-ax1800-ssh-keygen.service fnos-ax1800-wifi-ap.service \
-                   fnos-wifi-manager.service \
+          for u in fnos-ax1800-growroot.service fnos-ax1800-network.service \
+                   fnos-ax1800-led.service fnos-ax1800-ssh-keygen.service \
                    fnos-volumes.service ssh.service NetworkManager.service zramswap.service; do
             case "$u" in
               ssh.service|NetworkManager.service|zramswap.service) sudo ln -sfn "/usr/lib/systemd/system/$u" "$WANTS/$u" ;;
               *) sudo ln -sfn "/etc/systemd/system/$u" "$WANTS/$u" ;;
             esac
           done
-          # WiFi AP 默认关闭：5G 与 2.4G 均不启用开机自启；保留配置和 WiFi 管理页，按需手动开启。
-          sudo rm -f "$WANTS/fnos-ax1800-wifi-5g.service" "$WANTS/fnos-ax1800-wifi-2g.service"
-          sudo ln -sfn /etc/systemd/system/fnos-ax1800-cal.service "$WANTS/fnos-ax1800-cal.service"
-          sudo ln -sfn /etc/systemd/system/fnos-ax1800-cal.service "$MNT/etc/systemd/system/sysinit.target.wants/fnos-ax1800-cal.service"
+          # 轻 NAS 模式不启用任何自建 WiFi/DHCP/路由服务。
+          sudo rm -f "$WANTS/fnos-ax1800-dhcp.service" "$WANTS/fnos-ax1800-wifi-ap.service" \
+            "$WANTS/fnos-ax1800-wifi-5g.service" "$WANTS/fnos-ax1800-wifi-2g.service" \
+            "$WANTS/fnos-wifi-manager.service" "$WANTS/fnos-ax1800-cal.service" \
+            "$MNT/etc/systemd/system/sysinit.target.wants/fnos-ax1800-cal.service"
           sudo ln -sfn /etc/systemd/system/fnos-ax1800-ssh-keygen.service "$MNT/etc/systemd/system/ssh.service.wants/fnos-ax1800-ssh-keygen.service"
           sudo rm -f "$MNT/etc/ssh/sshd_not_to_be_run"
           sudo mkdir -p "$MNT/etc/ssh/sshd_config.d"
@@ -411,15 +382,35 @@ jobs:
           # Hardware/boot/service-fix verification.
           test -x "$MNT/usr/local/sbin/fnos-ax1800-network" || { echo "ERROR: network script missing"; exit 1; }
           test -L "$WANTS/fnos-ax1800-network.service" || { echo "ERROR: network service not enabled"; exit 1; }
+          # 轻 NAS / 单 LAN 桥接客户端校验：br-lan1 使用 DHCP，不设静态地址、不做 WAN/NAT/DHCP/WiFi。
+          NMDIR="$MNT/etc/NetworkManager/system-connections"
+          test -f "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: LAN bridge connection missing"; exit 1; }
+          grep -q '^interface-name=br-lan1$' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 missing"; exit 1; }
+          grep -q '^method=auto$' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 is not DHCP client"; exit 1; }
+          ! grep -q '^address1=' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 still has static address"; exit 1; }
+          for spec in lan1:lan1 lan2:lan2 lan3:lan3 lan4:wan; do
+            f=${spec%%:*}; dev=${spec##*:}
+            grep -q "^interface-name=$dev$" "$NMDIR/ax1800-$f.nmconnection" || { echo "ERROR: $dev bridge slave connection missing"; exit 1; }
+            grep -q '^master=br-lan1$' "$NMDIR/ax1800-$f.nmconnection" || { echo "ERROR: $dev not bridged to br-lan1"; exit 1; }
+          done
+          ! test -e "$NMDIR/ax1800-wan.nmconnection" || { echo "ERROR: separate WAN connection still present"; exit 1; }
+          ! test -e "$MNT/usr/local/sbin/fnos-ax1800-nat" || { echo "ERROR: NAT script should be removed"; exit 1; }
+          ! test -e "$MNT/etc/fnos-dhcp.conf" || { echo "ERROR: DHCP server config should be removed"; exit 1; }
+          ! test -e "$MNT/etc/systemd/system/fnos-ax1800-dhcp.service" || { echo "ERROR: DHCP server service should be removed"; exit 1; }
+          ! test -e "$MNT/etc/systemd/system/fnos-ax1800-wifi-ap.service" || { echo "ERROR: WiFi AP service should be removed"; exit 1; }
+          ! test -e "$MNT/etc/systemd/system/fnos-ax1800-cal.service" || { echo "ERROR: WiFi cal service should be removed"; exit 1; }
+          ! test -e "$MNT/etc/hostapd/fnos-wlan0-5g.conf" || { echo "ERROR: WiFi hostapd config should be removed"; exit 1; }
+          for u in fnos-ax1800-dhcp.service fnos-ax1800-wifi-ap.service fnos-ax1800-wifi-5g.service fnos-ax1800-wifi-2g.service fnos-wifi-manager.service fnos-ax1800-cal.service; do
+            ! test -e "$WANTS/$u" || { echo "ERROR: $u should not be enabled"; exit 1; }
+          done
+          ! test -e "$MNT/etc/systemd/system/sysinit.target.wants/fnos-ax1800-cal.service" || { echo "ERROR: cal should not be enabled in sysinit"; exit 1; }
           test -f "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" || { echo "ERROR: ssh drop-in missing"; exit 1; }
           grep -q 'PermitRootLogin yes' "$MNT/etc/ssh/sshd_config.d/99-fnos-port.conf" || { echo "ERROR: root ssh not enabled"; exit 1; }
-          test -x "$MNT/usr/sbin/hostapd" && test -x "$MNT/usr/sbin/hostapd_cli" && test -x "$MNT/usr/sbin/iw" && test -x "$MNT/usr/sbin/dnsmasq" || { echo "ERROR: hostapd/iw/dnsmasq missing"; exit 1; }
           test -x "$MNT/usr/sbin/modprobe" && test -x "$MNT/usr/sbin/depmod" || { echo "ERROR: kmod tools missing"; exit 1; }
           test -f "$MNT/usr/trim/bin/mdadm" && test ! -L "$MNT/usr/trim/bin/mdadm" || { echo "ERROR: mdadm wrapper must be regular file"; exit 1; }
           test -x "$MNT/usr/local/sbin/mount" || { echo "ERROR: mount wrapper missing"; exit 1; }
           test -x "$MNT/usr/local/sbin/fnos-volumes" || { echo "ERROR: fnos-volumes missing"; exit 1; }
           test -x "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: switch-bootslot-fnos.py missing"; exit 1; }
-          grep -q 'ath11k/unbind' "$MNT/usr/local/sbin/fnos-ax1800-cal" || { echo "ERROR: WiFi cal rebind hook missing"; exit 1; }
           grep -q '^p /dev/trim-trashbin' "$MNT/usr/lib/tmpfiles.d/trim-trashbind.conf" || { echo "ERROR: trashbind FIFO tmpfiles rule missing"; exit 1; }
           grep -q '^d /var/log/exim4 ' "$MNT/usr/lib/tmpfiles.d/fnos-runtime-dirs.conf" || { echo "ERROR: exim log dir tmpfiles rule missing"; exit 1; }
           grep -q '"data-root":1' "$MNT/usr/trim/etc/dockermgr.conf" || { echo "ERROR: dockermgr data-root not preselecting vol1"; exit 1; }
@@ -430,9 +421,6 @@ jobs:
           grep -q '/dev/mmcblk0p3' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: bootslot script missing backup BOOTCONFIG"; exit 1; }
           test -L "$WANTS/fnos-volumes.service" || { echo "ERROR: fnos-volumes not enabled"; exit 1; }
           test -L "$WANTS/zramswap.service" || { echo "ERROR: zramswap not enabled"; exit 1; }
-          test -L "$WANTS/fnos-wifi-manager.service" || { echo "ERROR: wifi manager not enabled"; exit 1; }
-          ! test -e "$WANTS/fnos-ax1800-wifi-5g.service" || { echo "ERROR: 5G WiFi should be disabled by default"; exit 1; }
-          ! test -e "$WANTS/fnos-ax1800-wifi-2g.service" || { echo "ERROR: 2.4G WiFi should be disabled by default"; exit 1; }
           test -L "$WANTS/trim_main.service" || { echo "ERROR: stock fnOS plugin/service symlink missing"; exit 1; }
           grep -q '^PERCENT=50$' "$MNT/etc/default/zramswap" && grep -q '^ALGO=zstd$' "$MNT/etc/default/zramswap" || { echo "ERROR: zram config wrong"; exit 1; }
           test "$(sudo find "$MNT/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 || { echo "ERROR: stale kernel modules left"; exit 1; }
@@ -441,10 +429,6 @@ jobs:
           ! grep -q ' /vol1 ' "$MNT/etc/fstab" || { echo "ERROR: /vol1 must not be pre-mounted by fstab; fnOS storage manager manages it"; exit 1; }
           grep -q '^ConditionPathIsMountPoint=/vol1$' "$MNT/etc/systemd/system/docker.service.d/10-fnos-volumes.conf" || { echo "ERROR: docker must wait for /vol1 mount point"; exit 1; }
           ! test -e "$MNT/etc/systemd/system/fnos-agent-tunnel.service" && ! test -e "$WANTS/fnos-agent-tunnel.service" || { echo "ERROR: tunnel must not be integrated"; exit 1; }
-          grep -q '^country_code=CN$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q '^channel=36$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q '^ieee80211ax=0$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q 'vht_oper_chwidth=1' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" || { echo "ERROR: fnOS 5G 默认值不是 CN/ch36/80MHz/11ac"; exit 1; }
-          grep -q '^country_code=CN$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" && grep -q '^channel=1$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" && grep -qF 'ht_capab=[SHORT-GI-20]' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" || { echo "ERROR: fnOS 2.4G 默认值不是 CN/ch1/20MHz"; exit 1; }
-          grep -q '^wpa_passphrase=12345678$' "$MNT/etc/hostapd/fnos-wlan0-5g.conf" && grep -q '^wpa_passphrase=12345678$' "$MNT/etc/hostapd/fnos-wlan1-2g.conf" || { echo "ERROR: fnOS 默认 WiFi 密码未统一为 12345678"; exit 1; }
-          grep -q '默认登录账号' "$MNT/usr/local/share/fnos-wifi-manager/index.html" && grep -q 'fnoswifi' "$MNT/usr/local/share/fnos-wifi-manager/index.html" || { echo "ERROR: fnOS WiFi 页面未标注默认账号密码"; exit 1; }
           for fwdir in "$NESTED" "$FLAT"; do
             test "$(sudo sha256sum "$fwdir/q6_fw.b03" | awk '{print $1}')" = "ecb4df2f80d83562e409dc07ff6f9222d82ddde7858919e5e9d02c45a5a6c9e8" || { echo "ERROR: WiFi q6 firmware wrong in $fwdir"; exit 1; }
             test "$(sudo sha256sum "$fwdir/m3_fw.b02" | awk '{print $1}')" = "34f31309c99d4a9068f4e632fdfc83eebe21544b1bd6d69b8667fe6619d57884" || { echo "ERROR: WiFi m3 firmware wrong in $fwdir"; exit 1; }
@@ -475,6 +459,11 @@ jobs:
             echo "fnos_image_md5=${FNOS_IMG_MD5}"
             echo "tunnel_integrated=no"
             echo "fnos_services_disabled=no"
+            echo "network_mode=single-lan-dhcp-client"
+            echo "wifi=disabled"
+            echo "dhcp_server=no"
+            echo "nat=no"
+            echo "wan_port=bridge-lan"
             echo "gpt_layout=fnos-p29-10GiB-p30-rest"
           } > release/build-versions.txt
           (cd release && sha256sum * > sha256sums.txt)
@@ -488,8 +477,9 @@ jobs:
           NOTES="fnOS ARM64 ${FNOS_VERSION} 适配京东云 AX1800 Pro（IPQ6000 / RE-SS-01，eMMC）—— **基于官方 NanoPi R3S LTS 镜像的硬件适配版**
           - 用户态基座：官方友善 NanoPi R3S LTS 镜像 ${FNOS_IMG_FILENAME}（${FNOS_VERSION}，1.95 GB，MD5 ${FNOS_IMG_MD5}）中的 btrfs rootfs，转为 9GiB ext4，首次启动由 growroot 扩到 p29 10GiB
           - 内核：kernel.org 主线 Linux ${KERNEL_VERSION} + 134 qualcommax + 26 generic + 7 backport 补丁；完整 fnOS 功能内核配置，不裁剪；FIT load/entry 0x40200000，FIT < 64MiB
-          - 硬件适配：AX1800 Pro DTS/网口映射、ath11k 固件、ART 校准、LAN 桥接 br-lan1 + WAN DHCP、DHCP/NAT、5G CN 信道 36 / 80MHz / 802.11ac（WiFi 5，配置保留但默认关闭开机自启）、2.4G 默认关闭（配置保留），均可在 WiFi 管理页按需开启，默认 WiFi 密码 12345678；WiFi 管理页 http://192.168.1.1:8099（默认登录账号 admin / 密码 fnoswifi）
-          - 已处理：首次启动 ART 校准竞态（`fnos-ax1800-cal` 完成后自动重绑定 ath11k 重新加载固件）；主线内核缺少 fnOS 私有 `/dev/trim-trashbin` 设备，使用 tmpfiles FIFO 占位避免 `trim_trashbind` 重启循环（内核回收站联动仍不可用）
+          - 网络定位（轻 NAS）：**单 LAN 桥接客户端**，去掉 WAN 路由/NAT、DHCP 服务与 WiFi AP。`lan1/lan2/lan3/wan` 全部作为 LAN 交换口加入 `br-lan1`，`br-lan1` 通过 NetworkManager 从现有主路由/光猫 DHCP 获取地址（不占用 192.168.1.1，可作为普通二级设备接入局域网，任意网口可上联）
+          - WiFi 已禁用：DTS `&wifi` 置为 `disabled`，镜像不再包含自建 WiFi AP/管理页 8099/ART 校准/`fnos-ax1800-cal` 链接，也不再下载安装 hostapd/iw/dnsmasq 工具；管理地址以主路由 DHCP 分配的 IP 为准（fnOS 管理端口不变）
+          - 已处理：主线内核缺少 fnOS 私有 `/dev/trim-trashbin` 设备，使用 tmpfiles FIFO 占位避免 `trim_trashbind` 重启循环（内核回收站联动仍不可用）
           - 已处理启动失败服务：exim4 缺失日志目录（tmpfiles 预建 `/var/log/exim4`）；nut-server 无 UPS 时允许空设备启动；docker 默认选择 `/vol1/docker` 数据卷；smartmontools 无 SMART 设备（exit 17）按正常结束处理；resize-rootfs 根分区非最后分区时干净退出
           - 明确约束：**不集成反向 SSH 透传/ntfy**；**不屏蔽/不禁用任何 fnOS 插件或服务**；`mediasrv`、ZFS 等非启动失败类原生日志保留，`systemctl --failed` 无失败单元
           - 分区：fnOS 专用 GPT（p27 过渡 1GiB / p28 3GiB / p29 固定 10GiB rootfs / p30 剩余空间由 fnOS 首次启动创建存储空间挂载 /vol1），与过渡固件安装器配套

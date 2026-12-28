@@ -1,7 +1,7 @@
 #!/bin/bash
-# 亚瑟 AX1800 Pro（主线 DTS 映射）：物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、物理 WAN=wan。
-# 只做内核模块、sysctl 与 NAT 预置；br-lan1、lan1/lan2/lan3 和 wan 全部交给 NetworkManager 创建/激活，
-# 避免提前手工建桥导致 NetworkManager 把接口判定为 externally connected 而跳过持久连接配置。
+# 亚瑟 AX1800 Pro（主线 DTS 映射）：单 LAN 桥接 NAS 模式。
+# lan1/lan2/lan3/wan 全部作为 LAN 交换口加入 br-lan1；br-lan1 作为 DHCP 客户端接入现有局域网。
+# 不做 WAN 子网、NAT、DHCP 服务、WiFi AP，也不开启 IPv4 转发。
 set -u
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -11,11 +11,4 @@ for _ in $(seq 1 60); do
 done
 
 modprobe bridge 2>/dev/null || true
-modprobe br_netfilter 2>/dev/null || true
-
-sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
-
-# LAN → WAN IPv4 NAT（BE5100 等下游路由器接在 LAN 口时也能通过 fnOS 出外网）
-if [ -x /usr/local/sbin/fnos-ax1800-nat ]; then
-  /usr/local/sbin/fnos-ax1800-nat || true
-fi
+exit 0

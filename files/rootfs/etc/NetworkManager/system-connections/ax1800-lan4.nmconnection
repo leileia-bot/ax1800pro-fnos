@@ -1,15 +1,12 @@
 [connection]
-id=ax1800-wan
+id=ax1800-lan4
 uuid=9fde5c82-c2c8-4a9a-aef4-c5bce264eab2
 type=ethernet
 interface-name=wan
+master=br-lan1
+slave-type=bridge
 autoconnect=true
-autoconnect-priority=100
 
 [ethernet]
 
-[ipv4]
-method=auto
-
-[ipv6]
-method=auto
+[bridge-port]

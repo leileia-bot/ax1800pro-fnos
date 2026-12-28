@@ -226,10 +226,8 @@
 };
 
 &wifi {
-	status = "okay";
-
-	qcom,calibration-variant = "JDC-RE-SS-01";
-	qcom,ath11k-fw-memory-mode = <1>;
+	/* 轻 NAS 模式：不使用 WiFi，禁用 ath11k/WiFi 节点，仅保留有线网口 */
+	status = "disabled";
 };
 
 /* NSS 未使用；0x40000000-0x40ffffff 与主线 FIT 解压地址 0x40200000 重叠，禁用该保留内存节点 */

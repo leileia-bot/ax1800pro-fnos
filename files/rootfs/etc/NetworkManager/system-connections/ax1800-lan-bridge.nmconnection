@@ -13,10 +13,9 @@ autoconnect-slaves=1
 stp=false
 
 [ipv4]
-address1=192.168.1.1/24
-method=manual
+method=auto
 
 [ipv6]
-method=disabled
+method=auto
 
 [proxy]

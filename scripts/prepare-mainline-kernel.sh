@@ -55,6 +55,7 @@ grep -A4 'swport3: port@3 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | gre
 grep -A4 'swport4: port@4 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "lan1";'
 grep -A4 'swport5: port@5 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "wan";'
 grep -A2 '&nss_region {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'status = "disabled";'
+grep -A4 '&wifi {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'status = "disabled";'
 
 echo "=== configuring fnOS kernel ==="
 # arm64 defconfig + disable other SoC platforms + full IPQ6018 + fnOS feature fragment.

@@ -2,14 +2,17 @@
 
 京东云 AX1800 Pro（IPQ6000 / RE-SS-01）fnOS ARM64 适配仓库。
 
-本版以 **硬件/启动适配** 为主，并修复已确认的 WiFi 首次启动校准竞态、规避 `trim_trashbind` 重启循环，同时处理启动失败的 fnOS 原生服务：
+本版定位为 **单 LAN 桥接客户端的轻 NAS**：不承担路由、NAT、DHCP 服务或 WiFi AP。`lan1/lan2/lan3/wan` 全部作为 LAN 交换口加入 `br-lan1`，由现有主路由（如 iNextOS）负责拨号、DHCP 与 WiFi；fnOS 只提供 Web / SMB / 存储 / Docker 等 NAS 功能。
 
 - 用户态基座：官方 **友善 NanoPi R3S LTS** fnOS `1.2.1011` 镜像（`fnos_Mainland-PE_arm_1.2.1011_nanopi-r3s-lts_3132.img.gz`，1.95 GB，MD5 `39a6a69391d959d2f68d8db218f3d86f`）里的 btrfs rootfs。
-- 内核：kernel.org 主线 Linux `6.18.71` + AX1800 Pro IPQ6018 板级补丁/DTS；完整 fnOS 功能配置，不裁剪内核。
+- 内核：kernel.org 主线 Linux `6.18.71` + AX1800 Pro IPQ6018 板级补丁/DTS；保留完整 fnOS 功能内核配置，不裁剪内核。
 - **不集成反向 SSH 透传 / ntfy / Pinggy**；后续需要时自行通过 SSH 安装。
 - **不屏蔽、不禁用任何 fnOS 插件或服务**；保留 fnOS 原生服务链路。
+- **网络与硬件适配**：
+  - **单 LAN 桥接客户端**：`lan1/lan2/lan3/wan` 四个物理口全部作为 `br-lan1` 的 bridge slave（可当四口 LAN 小交换机，任意口上联）；`br-lan1` 由 NetworkManager 作为 **DHCP 客户端**（IPv4/IPv6 auto）从现有主路由或光猫的局域网获取地址，不再固定 `192.168.1.1/24`。
+  - **去掉路由/DHCP 职责**：移除独立 WAN 连接、IPv4 NAT、dnsmasq DHCP 服务、`ip_forward` 与 `br_netfilter`；`eth0` 是 DSA CPU conduit，保持 unmanaged。
+  - **WiFi 已禁用**：DTS `&wifi` 置为 `disabled`，`ath11k` 等无线模块不自动加载，不创建 `wlan0/wlan1`，不启动 hostapd，也不再下载安装 hostapd/iw/dnsmasq 或提供 8099 WiFi 管理页与 ART 校准服务。
 - **已处理项**：
-  - `fnos-ax1800-cal` 在写入 ART 校准文件后检查 `wlan0/wlan1`，若 ath11k 在首次启动时抢先加载失败则自动 unbind/bind 重新加载固件。
   - 主线内核不含 fnOS 私有 `/dev/trim-trashbin` 内核设备，使用 tmpfiles 创建 FIFO 占位 `/dev/trim-trashbin`，使 `trim_trashbind` 稳定驻留、不再每 5 秒重启（fnOS 私有回收站内核联动仍不可用）。
   - `exim4.service`：tmpfiles 预建 `/var/log/exim4`（`Debian-exim:adm` 0750），避免日志目录缺失导致启动 panic。
   - `nut-server.service`：drop-in 设置 `ALLOW_NO_DEVICE=true`，未配置 UPS 时正常启动。
@@ -17,7 +20,7 @@
   - `smartmontools.service`：当前 eMMC 与 USB 均不提供 SMART，smartd 会以退出码 17 退出；drop-in 将服务改为 `Type=simple` 并把退出码 17 视为正常成功（服务状态为 `inactive (dead)`/`Result=success`，不伪造常驻），无可用设备时不再标记为 failed；接入兼容硬盘后 smartd 可正常常驻。
   - `resize-rootfs.service`：根分区 p29 后面存在 p30 存储分区时，脚本按“非最后分区”干净退出并自行 disable，不再留下 failed 状态（扩容由 `fnos-ax1800-growroot` 负责）。
 - **仍保留的原生日志**：`mediasrv`、ZFS 等非启动失败类原生日志/告警保持原样，不屏蔽、不禁用对应服务；当前 `systemctl --failed` 已无失败单元。
-- 只保留旧适配中让硬件可启动、可访问网络、可管理存储所必需的板级脚本（网卡桥接/WiFi AP/DHCP/NAT/ART 校准/rootfs 扩容/存储卷挂载包装）。
+- 只保留轻 NAS 必需的板级脚本：单 LAN 桥接准备（`fnos-ax1800-network`）、rootfs 扩容、状态灯、SSH host key 检查、存储卷挂载包装、槽位切换等。
 
 ## 构建产物
 
@@ -42,16 +45,13 @@ Release 资产（过渡固件安装器按此名称拉取）：
 
 ## 默认网络 / 登录
 
-- WAN：物理 `wan` 口，NetworkManager DHCP
-- LAN：物理 `lan1/lan2/lan3` 桥接到 `br-lan1`（192.168.1.1/24），`br-lan1` 与 `lan1/lan2/lan3` 由 NetworkManager 托管（`ax1800-lan-bridge` / `ax1800-lan*` 连接），dnsmasq DHCP + IPv4 NAT；`eth0` 是 DSA CPU conduit，保持 unmanaged
-- WiFi AP 初始配置：
-  - 5G：`wlan0`，CN，信道 36，80 MHz，默认配置 802.11ac（WiFi 5，默认关闭，不启用开机自启；可在 WiFi 管理页按需开启）
-  - 2.4G：`wlan1`，CN，信道 1，20 MHz（默认关闭，不启用开机自启；可在 WiFi 管理页按需开启）
-  - SSID：`AX1800Pro-fnOS`，默认密码 `12345678`
-- **WiFi 默认策略**：**5G 和 2.4G 均默认关闭开机自启**，配置保留，可在 WiFi 管理页按需手动开启；5G 默认配置为 **802.11ac（WiFi 5）**。**WiFi 6（802.11ax）兼容性不佳**，不建议启用。
-- WiFi 管理页：`http://192.168.1.1:8099`，默认登录账号 `admin`，默认登录密码 `fnoswifi`
-- SSH：root / `root`，端口 22
-- fnOS 管理页：`http://192.168.1.1`（首次启动后按 fnOS 初始化流程操作）
+- 形态：**单 LAN 桥接客户端的轻 NAS**；四个 RJ45 口（`lan1/lan2/lan3/wan`）都在 `br-lan1` 桥内，可当作四口小交换机使用；任意一个口接主路由 LAN（或光猫下带 DHCP 的局域网）即可上联，其余口可接电脑等设备。
+- 形态补充：四个网口同属一个二层桥，lan 口下的终端设备由主路由/光猫直接分配地址并上网，不经过 fnOS 的 DHCP 或 NAT；为避免环路（桥未启用 STP），只用一个口接上游交换机/路由，其余口接终端设备。
+- 地址：`br-lan1` 是 **DHCP 客户端**（IPv4/IPv6 auto），不再固定 `192.168.1.1/24`，也没有 DHCP 服务、NAT 或独立 WAN。请到主路由/光猫的 DHCP 客户端列表查看 fnOS 分配到的 IP（需要固定地址时在主路由侧做静态 DHCP 保留）。
+- WiFi：已禁用，不创建 `wlan0/wlan1`，不启动 hostapd，无 `8099` WiFi 管理页；原 SSID/密码配置已移除。
+- SSH：root / `root`，端口 22。
+- fnOS 管理页：`http://<fnOS-IP>`（以主路由 DHCP 列表中的地址为准；首次启动按 fnOS 原生初始化流程操作）。
+- 注意：本版不再以 `192.168.1.1` 作为管理地址；刷入后请从主路由 DHCP 列表找地址，避免与主路由固定 IP 冲突。
 
 ## 从 fnOS 返回过渡固件（槽 B）
 
@@ -66,5 +66,6 @@ python3 /usr/local/sbin/switch-bootslot-fnos.py 1 && sync && reboot
 ## 说明
 
 - `/etc/device_info` 由 NanoPi R3S LTS 改为 AX1800 Pro 标识（`boot_brand=ax1800pro`、`boot_board=ax1800pro`、`boot_family=ipq60xx`、`boot_mode=uboot`）。
+- 内核配置保留完整 fnOS 功能（不裁剪，`ath11k` 等模块仍可编译），但 DTS `&wifi` 已禁用且不自动加载无线模块，不会生成无线接口。
 - rootfs 中 NanoPi R3S 原生 `/etc/modules-load.d/trim-*`、fnOS 系统服务及插件链接保持不动，不删除、不 mask。
 - 内核配置校验见 `scripts/verify-fnos-config.py`，内核补丁准备见 `scripts/prepare-mainline-kernel.sh`。
