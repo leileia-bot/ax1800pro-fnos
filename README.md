@@ -11,6 +11,7 @@
 - **网络与硬件适配**：
   - **单 LAN 桥接客户端**：`lan1/lan2/lan3/wan` 四个物理口全部作为 `br-lan1` 的 bridge slave（可当四口 LAN 小交换机，任意口上联）；`br-lan1` 由 NetworkManager 作为 **DHCP 客户端**（IPv4/IPv6 auto）从现有主路由或光猫的局域网获取地址，不再固定 `192.168.1.1/24`。
   - **去掉路由/DHCP 职责**：移除独立 WAN 连接、IPv4 NAT、dnsmasq DHCP 服务、`ip_forward` 与 `br_netfilter`；`eth0` 是 DSA CPU conduit，保持 unmanaged。
+  - **网络设置页适配**：fnOS 原生网络页按物理网口取 IP；本版隐藏 `lan1/lan2/lan3/wan` 四个桥成员口卡片，只保留实际承载 DHCP 地址的 `br-lan1` 逻辑接口，避免成员口显示“IPv4 获取方式 DHCP、IPv4 地址为空”。
   - **WiFi 已禁用**：DTS `&wifi` 置为 `disabled`，`ath11k` 等无线模块不自动加载，不创建 `wlan0/wlan1`，不启动 hostapd，也不再下载安装 hostapd/iw/dnsmasq 或提供 8099 WiFi 管理页与 ART 校准服务。
 - **已处理项**：
   - 主线内核不含 fnOS 私有 `/dev/trim-trashbin` 内核设备，使用 tmpfiles 创建 FIFO 占位 `/dev/trim-trashbin`，使 `trim_trashbind` 稳定驻留、不再每 5 秒重启（fnOS 私有回收站内核联动仍不可用）。
