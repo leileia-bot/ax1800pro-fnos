@@ -34,8 +34,8 @@ reboot
 
 - `uname -r` 应为 `6.18.71`。
 - `ip -br addr` 应看到 `br-lan1=192.168.1.1/24`，`wan` 由 NetworkManager 取得 DHCP；`nmcli device status` 应显示 `br-lan1` 连接 `ax1800-lan-bridge`、`lan1` 连接 `ax1800-lan1`，`eth0` 保持 unmanaged。
-- `systemctl is-active fnos-ax1800-network fnos-ax1800-wifi-ap fnos-ax1800-wifi-5g fnos-ax1800-wifi-2g fnos-wifi-manager` 应为 `active`。
-- 首次启动后 `fnos-ax1800-cal` 会自动重绑定 ath11k；`ip -br link` 应看到 `wlan0`、`wlan1` 为 `UP`，5G/2.4G hostapd 服务为 `active`。
+- `systemctl is-active fnos-ax1800-network fnos-ax1800-wifi-ap fnos-wifi-manager` 应为 `active`；`fnos-ax1800-wifi-5g`、`fnos-ax1800-wifi-2g` 默认应为 `inactive` 且 `is-enabled` 为 `disabled`（WiFi 默认不随开机启动，可在 WiFi 管理页手动开启）。
+- 首次启动后 `fnos-ax1800-cal` 会自动重绑定 ath11k；`ip -br link` 应看到 `wlan0`、`wlan1` 为 `UP`，但默认不启动 hostapd；在 WiFi 管理页启用对应频段后服务才变为 `active`。
 - `/dev/trim-trashbin` 为 FIFO 占位文件，`trim_trashbind.service` 应为 `active (running)`；主线内核未包含 fnOS 私有回收站内核设备，因此仅避免服务重启循环，不恢复内核回收站联动。
 - 在 fnOS 页面创建存储空间前，`/vol1` 不应在 `/etc/fstab` 中预挂载；创建成功后 `/vol1` 应为 fnOS 存储空间挂载点，且 `trim.mount` 中存在记录。
 - `systemctl --failed` 应为空：存储空间创建完成后 `docker.service`、`docker.socket`、`exim4.service`、`nut-server.service`、`trim_trashbind.service` 为 `active`；`smartmontools.service` 因无 SMART 设备退出码 17 按成功结束（`inactive (dead)` / `Result=success`），`resize-rootfs.service` 在非最后分区场景下自行 disable 且干净退出。
