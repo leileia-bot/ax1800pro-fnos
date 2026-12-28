@@ -1,7 +1,4 @@
 #!/bin/bash
-# 亚瑟 AX1800 Pro（主线 DTS 映射）：单 LAN 桥接 NAS 模式。
-# lan1/lan2/lan3/wan 全部作为 LAN 交换口加入 br-lan1；br-lan1 作为 DHCP 客户端接入现有局域网。
-# 不做 WAN 子网、NAT、DHCP 服务、WiFi AP，也不开启 IPv4 转发。
 set -u
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 

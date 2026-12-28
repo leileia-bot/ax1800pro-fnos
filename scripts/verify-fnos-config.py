@@ -44,7 +44,7 @@ for k in required:
 for k in ('CONFIG_QCOM_Q6V5_WCSS_SEC', 'CONFIG_ATH11K', 'CONFIG_ATH11K_AHB', 'CONFIG_CFG80211', 'CONFIG_MAC80211'):
     v = vals.get(k, 'missing')
     if v not in ('y', 'm'):
-        bad.append(f'{k}={v} (WiFi stack must stay enabled)')
+        bad.append(f'{k}={v} (required option)')
 
 cm = vals.get('CONFIG_CMDLINE', '')
 for needle in ('root=/dev/mmcblk0p29', 'rootfstype=ext4', 'console=ttyMSM0,115200n8'):
