@@ -44,6 +44,10 @@ Release 资产（过渡固件安装器按此名称拉取）：
 - SSH：root / `root`，端口 22。
 - fnOS 管理页：`http://<fnOS-IP>`，首次启动按 fnOS 原生初始化流程操作。
 
+## 当前网络状态
+
+当前设备只使用 `wan` 单网口：NetworkManager 通过 `ax1800-wan` 自动获取 IPv4/IPv6（当前地址 `192.168.0.2/24`，网关 `192.168.0.1`）。`eth0`、`lan1/lan2/lan3` 均保持 unmanaged，无独立配置；其中 `eth0` 是 DSA CPU 主口，fnOS 原生网络设置页显示“连接中”属正常，`lan1/lan2/lan3` 显示“未连接”。fnOS 原生网络设置页固定展示全部物理网口，没有隐藏未配置网口的开关。
+
 ## 从 fnOS 返回过渡固件（槽 B）
 
 fnOS 内置 `/usr/local/sbin/switch-bootslot-fnos.py`，SSH 登录 fnOS 后执行一条命令即可切回槽 B 并重启：
