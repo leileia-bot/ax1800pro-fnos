@@ -3,9 +3,8 @@ set -u
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 for _ in $(seq 1 60); do
-  [ -e /sys/class/net/lan1 ] && [ -e /sys/class/net/lan2 ] && [ -e /sys/class/net/lan3 ] && [ -e /sys/class/net/wan ] && break
+  [ -e /sys/class/net/eth0 ] && [ -e /sys/class/net/lan1 ] && [ -e /sys/class/net/lan2 ] && [ -e /sys/class/net/lan3 ] && [ -e /sys/class/net/wan ] && break
   sleep 0.25
 done
 
-modprobe bridge 2>/dev/null || true
 exit 0

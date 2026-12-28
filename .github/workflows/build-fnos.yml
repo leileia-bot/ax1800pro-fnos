@@ -381,16 +381,16 @@ jobs:
           test -x "$MNT/usr/local/sbin/fnos-ax1800-network" || { echo "ERROR: network script missing"; exit 1; }
           test -L "$WANTS/fnos-ax1800-network.service" || { echo "ERROR: network service not enabled"; exit 1; }
           NMDIR="$MNT/etc/NetworkManager/system-connections"
-          test -f "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: lan-bridge connection missing"; exit 1; }
-          sudo grep -q '^interface-name=br-lan1$' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 missing"; exit 1; }
-          sudo grep -q '^method=auto$' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 is not DHCP client"; exit 1; }
-          ! sudo grep -q '^address1=' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 still has static address"; exit 1; }
-          for spec in lan1:lan1 lan2:lan2 lan3:lan3 lan4:wan; do
-            f=${spec%%:*}; dev=${spec##*:}
-            sudo grep -q "^interface-name=$dev$" "$NMDIR/ax1800-$f.nmconnection" || { echo "ERROR: $dev connection missing"; exit 1; }
-            sudo grep -q '^master=br-lan1$' "$NMDIR/ax1800-$f.nmconnection" || { echo "ERROR: $dev not bridged to br-lan1"; exit 1; }
+          test -f "$NMDIR/ax1800-wan.nmconnection" || { echo "ERROR: ax1800-wan connection missing"; exit 1; }
+          sudo grep -q '^interface-name=wan$' "$NMDIR/ax1800-wan.nmconnection" || { echo "ERROR: wan connection interface mismatch"; exit 1; }
+          sudo grep -q '^method=auto$' "$NMDIR/ax1800-wan.nmconnection" || { echo "ERROR: wan is not DHCP client"; exit 1; }
+          ! sudo grep -q '^address1=' "$NMDIR/ax1800-wan.nmconnection" || { echo "ERROR: wan still has static address"; exit 1; }
+          for f in ax1800-lan-bridge.nmconnection ax1800-lan1.nmconnection ax1800-lan2.nmconnection ax1800-lan3.nmconnection ax1800-lan4.nmconnection; do
+            ! test -e "$NMDIR/$f" || { echo "ERROR: legacy LAN connection still present: $f"; exit 1; }
           done
-          ! test -e "$NMDIR/ax1800-wan.nmconnection" || { echo "ERROR: ax1800-wan connection still present"; exit 1; }
+          sudo grep -Fq 'unmanaged-devices=interface-name:eth0;interface-name:lan1;interface-name:lan2;interface-name:lan3;interface-name:wlan0;interface-name:wlan1' "$MNT/etc/NetworkManager/conf.d/99-fnos-ax1800-unmanaged.conf" || { echo "ERROR: unmanaged devices list mismatch"; exit 1; }
+          ! sudo grep -q '^bridge$' "$MNT/etc/modules-load.d/ax1800-fnos.conf" || { echo "ERROR: bridge module should not be loaded"; exit 1; }
+          ! sudo grep -q 'modprobe bridge' "$MNT/usr/local/sbin/fnos-ax1800-network" || { echo "ERROR: network script still loads bridge"; exit 1; }
           ! test -e "$MNT/usr/local/sbin/fnos-ax1800-nat" || { echo "ERROR: nat script should be removed"; exit 1; }
           ! test -e "$MNT/etc/fnos-dhcp.conf" || { echo "ERROR: dhcp config should be removed"; exit 1; }
           ! test -e "$MNT/etc/systemd/system/fnos-ax1800-dhcp.service" || { echo "ERROR: dhcp service should be removed"; exit 1; }
