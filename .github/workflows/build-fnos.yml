@@ -385,13 +385,13 @@ jobs:
           # 轻 NAS / 单 LAN 桥接客户端校验：br-lan1 使用 DHCP，不设静态地址、不做 WAN/NAT/DHCP/WiFi。
           NMDIR="$MNT/etc/NetworkManager/system-connections"
           test -f "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: LAN bridge connection missing"; exit 1; }
-          grep -q '^interface-name=br-lan1$' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 missing"; exit 1; }
-          grep -q '^method=auto$' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 is not DHCP client"; exit 1; }
-          ! grep -q '^address1=' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 still has static address"; exit 1; }
+          sudo grep -q '^interface-name=br-lan1$' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 missing"; exit 1; }
+          sudo grep -q '^method=auto$' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 is not DHCP client"; exit 1; }
+          ! sudo grep -q '^address1=' "$NMDIR/ax1800-lan-bridge.nmconnection" || { echo "ERROR: br-lan1 still has static address"; exit 1; }
           for spec in lan1:lan1 lan2:lan2 lan3:lan3 lan4:wan; do
             f=${spec%%:*}; dev=${spec##*:}
-            grep -q "^interface-name=$dev$" "$NMDIR/ax1800-$f.nmconnection" || { echo "ERROR: $dev bridge slave connection missing"; exit 1; }
-            grep -q '^master=br-lan1$' "$NMDIR/ax1800-$f.nmconnection" || { echo "ERROR: $dev not bridged to br-lan1"; exit 1; }
+            sudo grep -q "^interface-name=$dev$" "$NMDIR/ax1800-$f.nmconnection" || { echo "ERROR: $dev bridge slave connection missing"; exit 1; }
+            sudo grep -q '^master=br-lan1$' "$NMDIR/ax1800-$f.nmconnection" || { echo "ERROR: $dev not bridged to br-lan1"; exit 1; }
           done
           ! test -e "$NMDIR/ax1800-wan.nmconnection" || { echo "ERROR: separate WAN connection still present"; exit 1; }
           ! test -e "$MNT/usr/local/sbin/fnos-ax1800-nat" || { echo "ERROR: NAT script should be removed"; exit 1; }
