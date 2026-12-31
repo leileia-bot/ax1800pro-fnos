@@ -2,7 +2,7 @@
 """在 fnOS 中直接改写主/备 BOOTCONFIG，把启动槽切到 A(0) 或 B(1)。
 
 用法（在 fnOS 上执行，不会自动重启）：
-    python3 switch-bootslot-fnos.py 1   # 切回槽 B（过渡固件，1GiB rootfs_1）
+    python3 switch-bootslot-fnos.py 1   # 切回槽 B（过渡固件）
     python3 switch-bootslot-fnos.py 0   # 切回槽 A（当前 fnOS）
 """
 import os
@@ -18,7 +18,7 @@ MAGIC_END = 0xB3B2B1B0
 ENTRIES_OFFSET = 12
 ENTRY_SIZE = 20
 ENTRY_MAX = 16
-TARGETS = {"0:HLOS", "rootfs"}
+TARGETS = {"0:HLOS", "rootfs", "0:WIFIFW"}
 
 
 def main():
@@ -51,7 +51,7 @@ def main():
             matched += 1
             print("set", name, "primaryboot=%d" % slot)
 
-    if matched != 2:
+    if matched != 3:
         raise SystemExit("unexpected matched count: %d" % matched)
 
     for dev in (MAIN_DEV, BACKUP_DEV):

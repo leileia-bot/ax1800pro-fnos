@@ -14,7 +14,7 @@
   - `nut-server.service`：drop-in 设置 `ALLOW_NO_DEVICE=true`，未配置 UPS 时正常启动。
   - `docker.service` / `docker.socket`：`/usr/trim/etc/dockermgr.conf` 预设 `data-root=1`，首次启动自动生成 `/etc/docker/daemon.json` 并使用 `/vol1/docker` 数据目录；docker 服务依赖 `fnos-volumes.service`，并通过 `ConditionPathIsMountPoint=/vol1` 等待 `/vol1` 挂载，未创建存储空间前跳过启动而不会 failed。
   - `smartmontools.service`：当前 eMMC 与 USB 均不提供 SMART，smartd 会以退出码 17 退出；drop-in 将服务改为 `Type=simple` 并把退出码 17 视为正常成功（服务状态为 `inactive (dead)`/`Result=success`，不伪造常驻），无可用设备时不再标记为 failed；接入兼容硬盘后 smartd 可正常常驻。
-  - `resize-rootfs.service`：根分区 p20 后面存在 p21 `fnos_data` 分区时，脚本按“非最后分区”干净退出并自行 disable，不再留下 failed 状态（扩容由 `fnos-ax1800-growroot` 负责）。
+  - `resize-rootfs.service`：根分区 p29 后面存在 p30 存储分区时，脚本按“非最后分区”干净退出并自行 disable，不再留下 failed 状态（扩容由 `fnos-ax1800-growroot` 负责）。
 - **仍保留的原生日志**：`mediasrv`、ZFS 等非启动失败类原生日志/告警保持原样，不屏蔽、不禁用对应服务；当前 `systemctl --failed` 已无失败单元。
 - 只保留轻 NAS 必需的板级脚本：rootfs 扩容、状态灯、SSH host key 检查、存储卷挂载包装、槽位切换等。
 
@@ -25,20 +25,19 @@ GitHub Actions 工作流：`.github/workflows/build-fnos.yml`，支持 push `mai
 Release 资产（过渡固件安装器按此名称拉取）：
 
 - `fnos-kernel.itb`：FIT 内核（load/entry `0x40200000`，FIT < 64 MiB，p16 槽）
-- `fnos-rootfs-ax1800pro.ext4.xz`：9 GiB 初始 ext4 rootfs（首次启动扩展到 p20 的 10 GiB）
-- `install-to-emmc.sh`：在槽 B 过渡固件内用 SSH 写入 p16 内核 + p20 rootfs，初始化 p18 swap，把 p21 `fnos_data` 格式化为 ext4，并切回槽 A
+- `fnos-rootfs-ax1800pro.ext4.xz`：9 GiB 初始 ext4 rootfs（首次启动扩展到 p29 10 GiB）
+- `install-to-emmc.sh`：在过渡固件内用 SSH 刷入 p16 内核 + p29 rootfs，并清理 p30 残留文件系统签名
 - `build-versions.txt`、`sha256sums.txt`
 
 ## 分区前提
 
-使用 `ax1800pro-bootkit` 的统一 **fnOS GPT 布局**：
+使用过渡固件仓库里统一的 **fnOS 专用 GPT**：
 
-- p16：槽 A 内核 `0:HLOS`（64 MiB）
-- p17：槽 B 内核 `0:HLOS_1`（64 MiB）
-- p18：swap（2.5 GiB，安装器初始化为 swap）
-- p19：`rootfs_1` 过渡固件（1 GiB，固定公共区间）
-- p20：fnOS rootfs（固定 10 GiB，首启由 growroot 从 9 GiB 扩展）
-- p21：`fnos_data`（剩余全部 eMMC）；不在 fstab 中自动挂载，安装器先格式化为 ext4（卷标 `fnos_data`），首次启动登录 fnOS 后在「系统设置 → 存储空间管理」创建 Basic 存储空间并挂载到 `/vol1`；后续启动由 `fnos-volumes.service` 按 `trim.mount` 挂载，Docker 再启动。
+- p16：槽 A 内核（64 MiB）
+- p27：过渡固件（1 GiB）
+- p28：下载/工作区（3 GiB）
+- p29：fnOS rootfs（固定 10 GiB）
+- p30：fnOS 存储空间（剩余全部 eMMC）；不在 fstab 中自动挂载，首次启动登录 fnOS 后在「系统设置 → 存储空间管理」创建 Basic 存储空间（ext4），由 fnOS 原生格式化 p30 并记录/挂载到 `/vol1`；完成后后续启动由 `fnos-volumes.service` 按 `trim.mount` 挂载，Docker 再启动。p30 留空时不应直接在页面“格式化”已被适配层挂载的分区。
 
 ## 默认登录
 
@@ -59,7 +58,7 @@ fnOS 内置 `/usr/local/sbin/switch-bootslot-fnos.py`，SSH 登录 fnOS 后执�
 python3 /usr/local/sbin/switch-bootslot-fnos.py 1 && sync && reboot
 ```
 
-脚本会同步改写主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`，看到 `bootslot=1 written, matched=2` 后会自动重启进入槽 B（p17+p19）过渡固件。把参数改为 `0` 则切回槽 A（fnOS）。若镜像中尚无该脚本，可通过 U-Boot Web failsafe 切回槽 B。
+脚本会同步改写主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW`，看到 `bootslot=1 written, matched=3` 后会自动重启进入槽 B（p17+p27）过渡固件。把参数改为 `0` 则切回槽 A（fnOS）。旧镜像若还没有该脚本，可通过 U-Boot Web failsafe 切回槽 B。
 
 ## 说明
 

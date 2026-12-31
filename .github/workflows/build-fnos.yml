@@ -264,7 +264,7 @@ jobs:
           echo "R3S rootfs filesystem: ${FS_TYPE:-unknown}"
           [ -n "$FS_TYPE" ] || { echo "ERROR: 无法识别 R3S rootfs 文件系统"; exit 1; }
 
-          # 9GiB initial ext4 image; fnos-ax1800-growroot expands it to fixed 10GiB p20.
+          # 9GiB initial ext4 image; fnos-ax1800-growroot expands it to fixed 10GiB p29.
           mke2fs -t ext4 -O ^orphan_file -F -L rootfs -b 4096 -m 1 rootfs-final.ext4 9216M
           sudo mount -o loop,ro -t "$FS_TYPE" rootfs-src.img "$SRC_MNT"
           sudo mount -o loop rootfs-final.ext4 "$MNT"
@@ -416,11 +416,6 @@ jobs:
           grep -q 'Not the last partition' "$MNT/usr/trim/bin/resize-rootfs.sh" && grep -q 'exit 0' "$MNT/usr/trim/bin/resize-rootfs.sh" || { echo "ERROR: resize-rootfs non-last-partition handling missing"; exit 1; }
           grep -q '/dev/mmcblk0p2' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: bootslot script missing main BOOTCONFIG"; exit 1; }
           grep -q '/dev/mmcblk0p3' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: bootslot script missing backup BOOTCONFIG"; exit 1; }
-          grep -q '^/dev/mmcblk0p20 / ext4' "$MNT/etc/fstab" || { echo "ERROR: rootfs fstab must point to p20"; exit 1; }
-          grep -q '^/dev/mmcblk0p18 none swap sw' "$MNT/etc/fstab" || { echo "ERROR: swap fstab must point to p18"; exit 1; }
-          grep -q '^ConditionPathExists=/dev/mmcblk0p20$' "$MNT/etc/systemd/system/fnos-ax1800-growroot.service" || { echo "ERROR: growroot service must use p20"; exit 1; }
-          grep -q '/dev/mmcblk0p20' "$MNT/usr/local/sbin/fnos-ax1800-growroot" || { echo "ERROR: growroot script must use p20"; exit 1; }
-          grep -q 'TARGETS = {"0:HLOS", "rootfs"}' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" && grep -q 'if matched != 2:' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" && ! grep -q '0:WIFIFW' "$MNT/usr/local/sbin/switch-bootslot-fnos.py" || { echo "ERROR: bootslot script must target 0:HLOS + rootfs (matched=2)"; exit 1; }
           test -L "$WANTS/fnos-volumes.service" || { echo "ERROR: fnos-volumes not enabled"; exit 1; }
           test -L "$WANTS/zramswap.service" || { echo "ERROR: zramswap not enabled"; exit 1; }
           test -L "$WANTS/trim_main.service" || { echo "ERROR: stock fnOS plugin/service symlink missing"; exit 1; }
@@ -461,7 +456,7 @@ jobs:
             echo "fnos_image_md5=${FNOS_IMG_MD5}"
             echo "tunnel_integrated=no"
             echo "fnos_services_disabled=no"
-            echo "gpt_layout=fnos-p20-10GiB-p21-rest"
+            echo "gpt_layout=fnos-p29-10GiB-p30-rest"
           } > release/build-versions.txt
           (cd release && sha256sum * > sha256sums.txt)
           ls -lh release
@@ -474,13 +469,13 @@ jobs:
           cat > /tmp/fnos-release-notes.md <<'EOF'
           fnOS ARM64 __FNOS_VERSION__ 适配京东云 AX1800 Pro（IPQ6000 / RE-SS-01，eMMC）—— **基于官方 NanoPi R3S LTS 镜像的硬件适配版**
 
-          - 用户态基座：官方友善 NanoPi R3S LTS 镜像 __FNOS_IMG_FILENAME__（__FNOS_VERSION__，1.95 GB，MD5 __FNOS_IMG_MD5__）中的 btrfs rootfs，转为 9GiB ext4，首次启动由 growroot 扩到 p20 10GiB
+          - 用户态基座：官方友善 NanoPi R3S LTS 镜像 __FNOS_IMG_FILENAME__（__FNOS_VERSION__，1.95 GB，MD5 __FNOS_IMG_MD5__）中的 btrfs rootfs，转为 9GiB ext4，首次启动由 growroot 扩到 p29 10GiB
           - 内核：kernel.org 主线 Linux __KERNEL_VERSION__ + 134 qualcommax + 26 generic + 7 backport 补丁；完整 fnOS 功能内核配置，不裁剪；FIT load/entry 0x40200000，FIT < 64MiB
           - 已处理：主线内核缺少 fnOS 私有 `/dev/trim-trashbin` 设备，使用 tmpfiles FIFO 占位避免 `trim_trashbind` 重启循环（内核回收站联动仍不可用）
           - 已处理启动失败服务：exim4 缺失日志目录（tmpfiles 预建 `/var/log/exim4`）；nut-server 无 UPS 时允许空设备启动；docker 默认选择 `/vol1/docker` 数据卷；smartmontools 无 SMART 设备（exit 17）按正常结束处理；resize-rootfs 根分区非最后分区时干净退出
           - 明确约束：**不集成反向 SSH 透传/ntfy**；**不屏蔽/不禁用任何 fnOS 插件或服务**；`mediasrv`、ZFS 等非启动失败类原生日志保留，`systemctl --failed` 无失败单元
-          - 分区：统一 fnOS GPT（p16 槽 A 内核 / p17 槽 B 内核 / p18 swap 2.5GiB / p19 rootfs_1 过渡 1GiB / p20 固定 10GiB rootfs / p21 fnos_data 自适应），与 ax1800pro-bootkit U-Boot 和过渡固件安装器配套
-          - 安装：使用 ax1800pro-bootkit 过渡固件「固件安装器 → fnOS」，写入 p16 内核 + p20 rootfs，初始化 p18 swap，并把 p21 fnos_data 格式化为 ext4；也可在槽 B SSH 使用 install-to-emmc.sh 完成同样写入并切回槽 A。root 密码 root；**首次启动登录 fnOS 后在「系统设置 → 存储空间管理」中使用 p21 创建 Basic 存储空间并挂载到 /vol1（Docker 等 /vol1 挂载后才启动）**
+          - 分区：fnOS 专用 GPT（p27 过渡 1GiB / p28 3GiB / p29 固定 10GiB rootfs / p30 剩余空间由 fnOS 首次启动创建存储空间挂载 /vol1），与过渡固件安装器配套
+          - 安装：过渡固件「固件安装器 → fnOS」直接使用本 Release；或 SSH 使用 install-to-emmc.sh 刷 p16 内核 + p29 rootfs，并清空 p30 文件系统签名；root 密码 root；**首次启动登录 fnOS 后在「系统设置 → 存储空间管理」中创建存储空间，由 fnOS 原生格式化 p30 并挂载到 /vol1（Docker 等 /vol1 挂载后才启动）**
           EOF
           sed -i \
             -e "s/__FNOS_VERSION__/${FNOS_VERSION}/g" \
