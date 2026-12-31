@@ -1,7 +1,7 @@
 [Unit]
-Description=Expand AX1800 Pro fnOS rootfs to p29
+Description=Expand AX1800 Pro fnOS rootfs to p20
 After=local-fs.target
-ConditionPathExists=/dev/mmcblk0p29
+ConditionPathExists=/dev/mmcblk0p20
 
 [Service]
 Type=oneshot

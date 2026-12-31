@@ -1,44 +1,49 @@
 #!/bin/sh
-# fnOS AX1800 Pro（硬改 1GB 内存试验版）过渡固件安装脚本。
-# 前提：已通过过渡固件「固件安装器 → fnOS GPT」写入 fnOS 专用 GPT：
-#   p27 过渡 1GiB / p28 3GiB 下载区 / p29 固定 10GiB fnOS rootfs / p30 剩余空间 fnOS 存储
-# 用法: sh install-to-emmc.sh /mnt/p28/fnos-kernel.itb /mnt/p28/fnos-rootfs-ax1800pro.ext4.xz
-# 可选环境变量 EXPECT_ROOTFS_SHA256 校验 rootfs.xz；脚本不自动 reboot。
+# fnOS AX1800 Pro 槽 B 过渡固件手动安装脚本。
+# 前提：已通过 U-Boot / 过渡固件写入统一 fnOS GPT 布局：
+#   p16 0:HLOS（槽 A 内核）、p17 0:HLOS_1（槽 B 内核）、p18 swap 2.5GiB、
+#   p19 rootfs_1（过渡固件，1GiB）、p20 rootfs（固定 10GiB）、p21 fnos_data（自适应剩余空间）。
+# 用法: cd 到 Release 文件目录后执行 sh install-to-emmc.sh [kernel.itb] [rootfs.ext4.xz]
+# 可选环境变量 EXPECT_ROOTFS_SHA256 校验 rootfs.xz；脚本会切回槽 A，但不自动 reboot。
 set -eu
 
-KERNEL="${1:-/mnt/p28/fnos-kernel.itb}"
-ROOTFS="${2:-/mnt/p28/fnos-rootfs-ax1800pro.ext4.xz}"
-P28_START=8370176
-P28_SIZE=6291456
-P29_START=14661632
-P29_SIZE=20971520
-P30_START=35633152
-
-dev_size() { cat "/sys/class/block/$1/size" 2>/dev/null || echo 0; }
-dev_start() { cat "/sys/class/block/$1/start" 2>/dev/null || echo 0; }
-gib_from_sectors() { awk -v s="${1:-0}" 'BEGIN { printf "%.2f", s * 512 / 1073741824 }'; }
+KERNEL="${1:-./fnos-kernel.itb}"
+ROOTFS="${2:-./fnos-rootfs-ax1800pro.ext4.xz}"
+FWGPT=/usr/sbin/fwgpt
 
 [ "$(id -u)" = "0" ] || { echo "请用 root 执行"; exit 1; }
-for p in p16 p27 p28 p29 p30; do [ -b "/dev/mmcblk0$p" ] || { echo "错误: 缺少 /dev/mmcblk0$p，请先通过过渡固件写入 fnOS 专用 GPT"; exit 1; }; done
-N="$(dev_size mmcblk0)"
-case "$N" in ''|*[!0-9]*) echo "错误: 无法读取 eMMC 总扇区"; exit 1 ;; esac
-[ "$N" -gt $((P30_START + 2048)) ] || { echo "错误: eMMC 容量过小: $N"; exit 1; }
-P30_SIZE=$((N - P30_START - 33))
-P30_GIB="$(gib_from_sectors "$P30_SIZE")"
-[ "$(dev_start mmcblk0p28)" = "$P28_START" ] && [ "$(dev_size mmcblk0p28)" = "$P28_SIZE" ] || { echo "错误: p28 不是 3GiB 下载分区"; exit 1; }
-[ "$(dev_start mmcblk0p29)" = "$P29_START" ] && [ "$(dev_size mmcblk0p29)" = "$P29_SIZE" ] || {
-  echo "错误: p29 不是固定 10GiB（期望 start=$P29_START size=$P29_SIZE，实际 start=$(dev_start mmcblk0p29) size=$(dev_size mmcblk0p29)）；请先写入 fnOS 专用 GPT 并重启回过渡固件"; exit 1; }
-[ "$(dev_start mmcblk0p30)" = "$P30_START" ] && [ "$(dev_size mmcblk0p30)" = "$P30_SIZE" ] || {
-  echo "错误: p30 不是 fnOS 数据分区（期望 start=$P30_START size=$P30_SIZE，实际 start=$(dev_start mmcblk0p30) size=$(dev_size mmcblk0p30)）"; exit 1; }
-if grep -q '^/dev/mmcblk0p29 ' /proc/mounts; then echo "错误: p29 已挂载，请在过渡固件中执行"; exit 1; fi
-if grep -q '^/dev/mmcblk0p30 ' /proc/mounts; then echo "错误: p30 已挂载，请先卸载"; exit 1; fi
-
+[ -x "$FWGPT" ] || { echo "错误: 找不到 $FWGPT，请在 ax1800pro-bootkit 过渡固件中执行"; exit 1; }
 [ -f "$KERNEL" ] || { echo "找不到内核: $KERNEL"; exit 1; }
 [ -f "$ROOTFS" ] || { echo "找不到 rootfs: $ROOTFS"; exit 1; }
+
+DETECT="$("$FWGPT" detect /dev/mmcblk0)" || { echo "错误: fwgpt detect 失败，请确认 eMMC GPT 存在"; exit 1; }
+LAYOUT="$(printf '%s\n' "$DETECT" | sed -n 's/^layout=//p')"
+[ "$LAYOUT" = "fnos" ] || {
+  echo "错误: 当前 GPT 布局为 ${LAYOUT:-unknown}，不是 fnOS 布局；请先在过渡固件中切换/写入 fnOS GPT"; exit 1;
+}
+role_dev() { printf '%s\n' "$DETECT" | sed -n "s/^dev\\.$1=//p" | head -n 1; }
+KERNEL_DEV="$(role_dev hlos)"
+ROOTFS_DEV="$(role_dev rootfs)"
+SWAP_DEV="$(role_dev swap)"
+DATA_DEV="$(role_dev data)"
+for d in "$KERNEL_DEV" "$ROOTFS_DEV" "$SWAP_DEV" "$DATA_DEV"; do
+  [ -n "$d" ] && [ -b "$d" ] || { echo "错误: 角色分区设备缺失: $d（请检查 GPT）"; exit 1; }
+done
+echo "角色设备: kernel=$KERNEL_DEV rootfs=$ROOTFS_DEV swap=$SWAP_DEV data=$DATA_DEV"
+
+if grep -q "^$ROOTFS_DEV " /proc/mounts; then
+  echo "错误: rootfs 分区 $ROOTFS_DEV 已挂载，请在槽 B 过渡固件中执行"; exit 1
+fi
+if grep -q "^$DATA_DEV " /proc/mounts; then
+  echo "错误: fnos_data 分区 $DATA_DEV 仍被挂载，请先卸载后重试"; exit 1
+fi
+
 KSIZE=$(wc -c < "$KERNEL")
-PSZ16=$(( $(dev_size mmcblk0p16) * 512 ))
-echo "p16=$PSZ16 bytes, kernel=$KSIZE bytes"
-[ "$PSZ16" -ge "$KSIZE" ] || { echo "错误: p16 小于内核"; exit 1; }
+KERNEL_BYTES=$(( $(blockdev --getsize64 "$KERNEL_DEV") ))
+ROOTFS_BYTES=$(( $(blockdev --getsize64 "$ROOTFS_DEV") ))
+DATA_BYTES=$(( $(blockdev --getsize64 "$DATA_DEV") ))
+echo "$KERNEL_DEV=$KERNEL_BYTES bytes, kernel=$KSIZE bytes; rootfs=$ROOTFS_DEV($ROOTFS_BYTES); data=$DATA_DEV($DATA_BYTES)"
+[ "$KERNEL_BYTES" -ge "$KSIZE" ] || { echo "错误: 内核分区小于内核文件"; exit 1; }
 
 if [ -n "${EXPECT_ROOTFS_SHA256:-}" ]; then
   ACTUAL=$(sha256sum "$ROOTFS" | awk '{print $1}')
@@ -47,21 +52,22 @@ if [ -n "${EXPECT_ROOTFS_SHA256:-}" ]; then
   echo "ROOTFS SHA256 OK"
 fi
 
-echo "== 写内核到 p16 =="
-dd if="$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync
+echo "== 写内核到 $KERNEL_DEV（槽 A p16）=="
+dd if="$KERNEL" of="$KERNEL_DEV" bs=4M conv=fsync
 
-echo "== 写 fnOS rootfs 到 p29（10.00GiB 固定系统分区）=="
+echo "== 写 fnOS rootfs 到 $ROOTFS_DEV（固定 10GiB 系统分区）=="
 case "$ROOTFS" in
-  *.xz) command -v xz >/dev/null 2>&1 || { echo "缺少 xz"; exit 1; }; xz -dc "$ROOTFS" | dd of=/dev/mmcblk0p29 bs=4M conv=fsync ;;
-  *) dd if="$ROOTFS" of=/dev/mmcblk0p29 bs=4M conv=fsync ;;
+  *.xz) command -v xz >/dev/null 2>&1 || { echo "缺少 xz，请先 apk add xz"; exit 1; }; xz -dc "$ROOTFS" | dd of="$ROOTFS_DEV" bs=4M conv=fsync ;;
+  *) dd if="$ROOTFS" of="$ROOTFS_DEV" bs=4M conv=fsync ;;
 esac
-sync
 
-echo "== 清理 p30 残留文件系统签名（${P30_GIB}GiB，留待 fnOS 首次启动创建存储空间）=="
-if command -v wipefs >/dev/null 2>&1; then
-  wipefs -a /dev/mmcblk0p30 || true
-else
-  dd if=/dev/zero of=/dev/mmcblk0p30 bs=1M count=8 conv=fsync
-fi
+echo "== 初始化 swap 与 fnos_data 分区 =="
+swapoff "$SWAP_DEV" 2>/dev/null || true
+mkswap "$SWAP_DEV" >/dev/null
+command -v mkfs.ext4 >/dev/null 2>&1 || { echo "缺少 mkfs.ext4，请先安装 e2fsprogs"; exit 1; }
+mkfs.ext4 -F -L fnos_data -m 1 "$DATA_DEV" >/dev/null
+
+echo "== 切回槽 A =="
+"$FWGPT" bootslot 0
 sync
-echo "写入完成：p16 内核 + p29 rootfs（10GiB）；p30 留空待 fnOS 存储管理页创建存储空间（${P30_GIB}GiB）；未自动重启，请手动 reboot。"
+echo "写入完成：$KERNEL_DEV 内核 + $ROOTFS_DEV fnOS rootfs（10GiB）；$SWAP_DEV 已初始化 swap，$DATA_DEV 已格式化为 ext4 卷标 fnos_data，可在 fnOS 存储空间管理页创建 Basic 存储空间并挂载到 /vol1；未自动重启，请手动 reboot。"

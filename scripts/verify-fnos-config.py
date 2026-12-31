@@ -47,7 +47,7 @@ for k in ('CONFIG_QCOM_Q6V5_WCSS_SEC', 'CONFIG_ATH11K', 'CONFIG_ATH11K_AHB', 'CO
         bad.append(f'{k}={v} (required option)')
 
 cm = vals.get('CONFIG_CMDLINE', '')
-for needle in ('root=/dev/mmcblk0p29', 'rootfstype=ext4', 'console=ttyMSM0,115200n8'):
+for needle in ('root=/dev/mmcblk0p20', 'rootfstype=ext4', 'console=ttyMSM0,115200n8'):
     if needle not in cm:
         bad.append(f'CONFIG_CMDLINE missing {needle}: {cm}')
 if vals.get('CONFIG_CMDLINE_FORCE') != 'y':
