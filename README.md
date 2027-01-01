@@ -8,14 +8,14 @@
 - 内核：kernel.org 主线 Linux `6.18.71` + AX1800 Pro IPQ6018 板级补丁/DTS；保留完整 fnOS 功能内核配置，不裁剪内核。
 - **不集成反向 SSH 透传 / ntfy / Pinggy**；后续需要时自行通过 SSH 安装。
 - **不屏蔽、不禁用任何 fnOS 插件或服务**；保留 fnOS 原生服务链路。
-- **已处理项**：
-  - 主线内核不含 fnOS 私有 `/dev/trim-trashbin` 内核设备，使用 tmpfiles 创建 FIFO 占位 `/dev/trim-trashbin`，使 `trim_trashbind` 稳定驻留、不再每 5 秒重启（fnOS 私有回收站内核联动仍不可用）。
+- **运行适配**：
+  - 回收站：使用 tmpfiles 创建 FIFO 占位 `/dev/trim-trashbin`，使 `trim_trashbind` 稳定驻留；fnOS 私有回收站内核联动不可用。
   - `exim4.service`：tmpfiles 预建 `/var/log/exim4`（`Debian-exim:adm` 0750），避免日志目录缺失导致启动 panic。
   - `nut-server.service`：drop-in 设置 `ALLOW_NO_DEVICE=true`，未配置 UPS 时正常启动。
-  - `docker.service` / `docker.socket`：`/usr/trim/etc/dockermgr.conf` 预设 `data-root=1`，首次启动自动生成 `/etc/docker/daemon.json` 并使用 `/vol1/docker` 数据目录；docker 服务依赖 `fnos-volumes.service`，并通过 `ConditionPathIsMountPoint=/vol1` 等待 `/vol1` 挂载，未创建存储空间前跳过启动而不会 failed。
-  - `smartmontools.service`：当前 eMMC 与 USB 均不提供 SMART，smartd 会以退出码 17 退出；drop-in 将服务改为 `Type=simple` 并把退出码 17 视为正常成功（服务状态为 `inactive (dead)`/`Result=success`，不伪造常驻），无可用设备时不再标记为 failed；接入兼容硬盘后 smartd 可正常常驻。
-  - `resize-rootfs.service`：根分区 p29 后面存在 p30 存储分区时，脚本按“非最后分区”干净退出并自行 disable，不再留下 failed 状态（扩容由 `fnos-ax1800-growroot` 负责）。
-- **仍保留的原生日志**：`mediasrv`、ZFS 等非启动失败类原生日志/告警保持原样，不屏蔽、不禁用对应服务；当前 `systemctl --failed` 已无失败单元。
+  - `docker.service` / `docker.socket`：`/usr/trim/etc/dockermgr.conf` 预设 `data-root=1`，首次启动自动生成 `/etc/docker/daemon.json` 并使用 `/vol1/docker` 数据目录；docker 服务依赖 `fnos-volumes.service`，并通过 `ConditionPathIsMountPoint=/vol1` 等待 `/vol1` 挂载，未创建存储空间前跳过启动。
+  - `smartmontools.service`：当前 eMMC 与 USB 均不提供 SMART，smartd 退出码为 17；drop-in 将服务设为 `Type=simple` 并把退出码 17 视为正常成功（服务状态为 `inactive (dead)`/`Result=success`，不伪造常驻）；接入兼容硬盘后 smartd 可正常常驻。
+  - `resize-rootfs.service`：根分区 p29 后面存在 p30 存储分区时，脚本按“非最后分区”干净退出并自行 disable（扩容由 `fnos-ax1800-growroot` 负责）。
+- **原生日志**：`mediasrv`、ZFS 等非启动失败类原生日志/告警保持原样，不屏蔽、不禁用对应服务；当前 `systemctl --failed` 无失败单元。
 - 只保留轻 NAS 必需的板级脚本：rootfs 扩容、状态灯、SSH host key 检查、存储卷挂载包装、槽位切换等。
 
 ## 构建产物
@@ -58,11 +58,11 @@ fnOS 内置 `/usr/local/sbin/switch-bootslot-fnos.py`，SSH 登录 fnOS 后执�
 python3 /usr/local/sbin/switch-bootslot-fnos.py 1 && sync && reboot
 ```
 
-脚本会同步改写主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW`，看到 `bootslot=1 written, matched=3` 后会自动重启进入槽 B（p17+p27）过渡固件。把参数改为 `0` 则切回槽 A（fnOS）。旧镜像若还没有该脚本，可通过 U-Boot Web failsafe 切回槽 B。
+脚本会同步改写主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW`，看到 `bootslot=1 written, matched=3` 后会自动重启进入槽 B（p17+p27）过渡固件。把参数改为 `0` 则切回槽 A（fnOS）。如果设备上还没有该脚本，可通过 U-Boot Web failsafe 切回槽 B。
 
 ## 说明
 
-- `/etc/device_info` 由 NanoPi R3S LTS 改为 AX1800 Pro 标识（`boot_brand=ax1800pro`、`boot_board=ax1800pro`、`boot_family=ipq60xx`、`boot_mode=uboot`）。
+- `/etc/device_info` 使用 AX1800 Pro 标识（`boot_brand=ax1800pro`、`boot_board=ax1800pro`、`boot_family=ipq60xx`、`boot_mode=uboot`）。
 - 内核配置保留完整 fnOS 功能，不裁剪。
 - rootfs 中 NanoPi R3S 原生 `/etc/modules-load.d/trim-*`、fnOS 系统服务及插件链接保持不动，不删除、不 mask。
 - 内核配置校验见 `scripts/verify-fnos-config.py`，内核补丁准备见 `scripts/prepare-mainline-kernel.sh`。
